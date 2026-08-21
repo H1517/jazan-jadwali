@@ -84,14 +84,14 @@
     
     .grid {
       display: grid;
-      grid-template-columns: 90px repeat(8, minmax(135px, 1fr));
+      grid-template-columns: 90px repeat(8, minmax(140px, 1fr)); /* زيادة طفيفة لعرض العمود ليناسب الوقت */
       gap: 1px; 
       background-color: var(--border-color); 
       border: 4px solid var(--frame-color); 
       border-radius: 12px; 
       overflow: hidden; 
       box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2); 
-      min-width: 1100px;
+      min-width: 1150px;
     }
     
     .cell { 
@@ -111,8 +111,19 @@
     .c-room { font-size: 11px; margin-top: 3px; font-weight: bold; }
     .c-inst { font-size: 11px; margin-top: 4px; color: var(--text-sub); font-weight: bold; }
     
-    /* تنسيق خاص للوقت لضمان عدم انعكاس الأرقام */
-    .c-time { font-size: 11px; font-weight: bold; margin-top: 4px; direction: ltr; display: inline-block; }
+    /* تنسيق صارم للوقت ليظهر في سطر واحد وبشكل سليم 100% */
+    .c-time { 
+      font-size: 11.5px; 
+      font-weight: bold; 
+      margin-top: 5px; 
+      direction: rtl; 
+      unicode-bidi: isolate; 
+      white-space: nowrap; /* يمنع انكسار الوقت لسطرين */
+      background: rgba(150, 150, 150, 0.15); /* تظليل خفيف لتمييز الوقت */
+      padding: 3px 8px;
+      border-radius: 4px;
+      display: inline-block;
+    }
 
     @media (max-width: 768px) {
       .header-actions { flex-direction: column; align-items: flex-start; }
@@ -240,30 +251,41 @@
       timeRows.forEach(tRow => {
         const tCols = tRow.querySelectorAll('td');
         if (tCols.length >= 3) {
-          const rawDays = tCols[0].innerText.trim(); 
-          const timeText = tCols[1].innerText.trim();
-          const roomText = tCols[2].innerText.trim() || 'قاعة غير محددة';
+          // استخراج النصوص وتفكيكها بالأسطر (لتجنب دمج الأوقات المتباعدة)
+          const rawDaysLines = tCols[0].innerText.trim().split(/\r?\n/).map(s => s.trim()).filter(s => s);
+          const timeLines = tCols[1].innerText.trim().split(/\r?\n/).map(s => s.trim()).filter(s => s);
+          const roomLines = tCols[2].innerText.trim().split(/\r?\n/).map(s => s.trim()).filter(s => s);
 
-          const timeParts = timeText.split('-');
-          if (timeParts.length === 2) {
-            const startH = parseTimeStr(timeParts[0]);
-            const endH = parseTimeStr(timeParts[1]);
+          const maxLines = Math.max(rawDaysLines.length, timeLines.length);
 
-            if(startH > 0 && endH > 0) {
-              const dayNumbers = rawDays.match(/\d+/g);
-              if (dayNumbers) {
-                dayNumbers.forEach(dayNum => {
-                  const dayName = DAYS[dayNum];
-                  if (dayName) {
-                    // حفظ الوقت النصي الدقيق لهذه المحاضرة تحديداً
-                    currentCourses.push({
-                      name: courseName, type: activityType, crn: crn,
-                      inst: instructor, room: roomText, day: dayName,
-                      start: startH, end: Math.max(startH + 1, endH),
-                      timeLabel: timeText // تمت إضافة الوقت هنا!
+          // معالجة كل سطر وقت على حدة
+          for(let i = 0; i < maxLines; i++) {
+            const currentDaysText = rawDaysLines[i] || rawDaysLines[0]; // إذا لم يوجد نعوض بالأول
+            const currentTimeText = timeLines[i] || timeLines[0];
+            const currentRoomText = roomLines[i] || roomLines[0] || 'قاعة غير محددة';
+
+            if (currentTimeText) {
+              const timeParts = currentTimeText.split('-');
+              if (timeParts.length === 2) {
+                const startH = parseTimeStr(timeParts[0]);
+                const endH = parseTimeStr(timeParts[1]);
+
+                if(startH > 0 && endH > 0) {
+                  const dayNumbers = currentDaysText.match(/\d+/g);
+                  if (dayNumbers) {
+                    dayNumbers.forEach(dayNum => {
+                      const dayName = DAYS[dayNum];
+                      if (dayName) {
+                        currentCourses.push({
+                          name: courseName, type: activityType, crn: crn,
+                          inst: instructor, room: currentRoomText, day: dayName,
+                          start: startH, end: Math.max(startH + 1, endH),
+                          timeLabel: currentTimeText.trim()
+                        });
+                      }
                     });
                   }
-                });
+                }
               }
             }
           }
@@ -343,14 +365,13 @@
           
           const color = courseColors[match.name];
           
-          // دمج الوقت بشكل صحيح باستخدام timeLabel
           cardCell.innerHTML = `
             <div class="course-card" style="border-color:${color}; background-color:${color}33; color: var(--text-main);">
               <div class="c-name" style="color:${color}; filter: brightness(1.2);">${match.name}</div>
               <div class="c-type">${match.type} - ${match.crn}</div>
               <div class="c-room">${match.room}</div>
               <div class="c-inst">${match.inst}</div>
-              <div class="c-time">${match.timeLabel}</div>
+              <div class="c-time"><bdi dir="rtl">${match.timeLabel}</bdi></div>
             </div>
           `;
           grid.appendChild(cardCell);
