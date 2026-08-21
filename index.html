@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <!-- وسم أساسي لجعل الموقع متجاوباً مع الجوالات -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>مولّد الجداول الدراسية - جامعة جازان</title>
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+  <style>
+    :root {
+      --bg-color: #0f172a;
+      --card-bg: #1e293b;
+      --border-color: #334155;
+      --text-main: #f8fafc;
+      --text-sub: #94a3b8;
+      --grid-bg: #090d16;
+      --cell-bg: #0d1322;
+      --cell-header: #162032;
+      --course-bg-opacity: 0.1;
+      --btn-bg: #3b82f6;
+      --btn-hover: #2563eb;
+    }
+
+    [data-theme="light"] {
+      --bg-color: #f8fafc;
+      --card-bg: #ffffff;
+      --border-color: #cbd5e1;
+      --text-main: #0f172a;
+      --text-sub: #475569;
+      --grid-bg: #f1f5f9;
+      --cell-bg: #ffffff;
+      --cell-header: #e2e8f0;
+      --course-bg-opacity: 0.15;
+      --btn-bg: #2563eb;
+      --btn-hover: #1d4ed8;
+    }
+
+    * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; transition: background-color 0.3s, color 0.3s; }
+    body { background-color: var(--bg-color); color: var(--text-main); margin: 0; padding: 15px; }
+    .container { max-width: 1300px; margin: auto; }
+
+    /* الهيدر والأزرار */
+    .header-actions { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 15px; }
+    .title-area h1 { margin: 0; font-size: 22px; }
+    .title-area p { margin: 5px 0 0; color: var(--text-sub); font-size: 14px; }
+    
+    .buttons-group { display: flex; gap: 10px; flex-wrap: wrap; }
+    .theme-btn {
+      background: var(--card-bg); color: var(--text-main);
+      border: 1px solid var(--border-color); padding: 10px 16px; border-radius: 6px;
+      cursor: pointer; font-weight: bold; display: flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    .theme-btn:hover { background: var(--border-color); }
+
+    /* منطقة الإدخال */
+    .input-box { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 15px; margin-bottom: 20px; }
+    textarea {
+      width: 100%; height: 100px; background: var(--grid-bg); border: 1px solid var(--border-color);
+      color: var(--text-main); border-radius: 6px; padding: 10px; font-size: 14px; resize: vertical; margin-bottom: 10px; text-align: left; direction: ltr;
+    }
+    button.primary-btn { background: var(--btn-bg); color: #fff; border: none; padding: 12px 24px; border-radius: 6px; cursor: pointer; font-weight: bold; }
+    button.primary-btn:hover { background: var(--btn-hover); }
+
+    /* لوحة الألوان */
+    .color-panel {
+      display: none; background: var(--card-bg); border: 1px solid var(--border-color);
+      border-radius: 8px; padding: 15px; margin-bottom: 20px;
+    }
+    .color-panel h3 { margin: 0 0 15px 0; font-size: 16px; border-bottom: 1px solid var(--border-color); padding-bottom: 10px; }
+    .colors-grid { display: flex; flex-wrap: wrap; gap: 15px; }
+    .color-item { display: flex; align-items: center; gap: 8px; background: var(--grid-bg); padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border-color); flex: 1 1 auto; }
+    .color-item input[type="color"] { border: none; width: 30px; height: 30px; padding: 0; background: none; cursor: pointer; }
+    .color-item span { font-size: 13px; font-weight: bold; white-space: nowrap; }
+
+    /* تنبيه السحب للجوالات */
+    .scroll-hint { display: none; text-align: center; color: var(--text-sub); font-size: 12px; margin-bottom: 10px; font-weight: bold; }
+
+    /* شبكة الجدول */
+    .schedule-wrapper { 
+      overflow-x: auto; /* التمرير الأفقي للجوال */
+      background: var(--grid-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 15px; 
+      -webkit-overflow-scrolling: touch;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 90px repeat(8, minmax(135px, 1fr));
+      gap: 1px; background-color: var(--border-color); border: 1px solid var(--border-color); 
+      min-width: 1100px; /* ضمان عدم تداخل النصوص */
+    }
+    .cell { 
+      background-color: var(--cell-bg); 
+      min-height: 110px; 
+      display: flex; align-items: center; justify-content: center; padding: 6px; position: relative; 
+    }
+    .cell-header { background-color: var(--cell-header); color: var(--text-sub); font-size: 13px; font-weight: bold; min-height: 45px; }
+    .day-name { background-color: var(--cell-header); font-size: 14px; font-weight: bold; color: var(--text-main); }
+    
+    /* بطاقة المادة */
+    .course-card {
+      width: 100%; height: 100%; border-radius: 6px; border: 2px solid;
+      display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 6px; line-height: 1.4;
+    }
+    .c-name { font-size: 12px; font-weight: bold; margin-bottom: 3px; }
+    .c-type { font-size: 11px; margin-bottom: 2px; font-weight: bold; opacity: 0.9; }
+    .c-room { font-size: 11px; margin-top: 3px; font-weight: bold; }
+    .c-inst { font-size: 11px; margin-top: 4px; color: var(--text-sub); font-weight: bold; }
+
+    /* --- تحسينات الجوال (Media Queries) --- */
+    @media (max-width: 768px) {
+      .header-actions { flex-direction: column; align-items: flex-start; }
+      .buttons-group { width: 100%; display: flex; flex-direction: column; }
+      .theme-btn { width: 100%; }
+      button.primary-btn { width: 100%; }
+      .scroll-hint { display: block; } /* إظهار التلميح في الجوال */
+      .schedule-wrapper { padding: 10px; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <div class="header-actions">
+    <div class="title-area">
+      <h1>مولّد الجداول الدراسية</h1>
+      <p id="statsDisplay">جامعة جازان • الصق الكود لاستخراج الجدول</p>
+    </div>
+    
+    <div class="buttons-group">
+      <button class="theme-btn" onclick="toggleTheme()">تغيير المظهر 🌓</button>
+      <button id="downloadBtn" class="theme-btn" onclick="downloadImage()" style="display: none; background: var(--btn-bg); color: white; border-color: var(--btn-bg);">تحميل كصورة 📥</button>
+    </div>
+  </div>
+
+  <div class="input-box" id="inputSection">
+    <label style="display:block; margin-bottom:8px; font-weight:bold; font-size: 14px;">الصق كود HTML لصفحة المقررات المسجلة هنا:</label>
+    <textarea id="rawInput" placeholder="الصق هنا الكود المنسوخ من البانر..."></textarea>
+    <button class="primary-btn" onclick="processData()">توليد الجدول الآن</button>
+  </div>
+
+  <div class="color-panel" id="colorPanel">
+    <h3>تخصيص ألوان المواد</h3>
+    <div class="colors-grid" id="colorsGrid"></div>
+  </div>
+
+  <div class="scroll-hint" id="scrollHint">⬅️ اسحب يميناً ويساراً لرؤية باقي أوقات الجدول ➡️</div>
+
+  <div class="schedule-wrapper" id="captureWrapper">
+    <!-- الشبكة هي التي سيتم تصويرها لمنع القص في الجوال -->
+    <div class="grid" id="scheduleGrid"></div>
+  </div>
+</div>
+
+<script>
+  const DAYS = { 1: 'الأحد', 2: 'الإثنين', 3: 'الثلاثاء', 4: 'الأربعاء', 5: 'الخميس' };
+  const START_HOUR = 8; 
+  const END_HOUR = 16;  
+  const HOURS_LABELS = ['8 AM', '9 AM', '10 AM', '11 AM', '12 PM', '1 PM', '2 PM', '3 PM'];
+  
+  const PALETTE = ['#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#f97316', '#14b8a6'];
+  
+  let currentCourses = [];
+  let courseColors = {}; 
+
+  function toggleTheme() {
+    const body = document.documentElement;
+    if (body.getAttribute('data-theme') === 'light') {
+      body.setAttribute('data-theme', 'dark');
+    } else {
+      body.setAttribute('data-theme', 'light');
+    }
+  }
+
+  function downloadImage() {
+    // التقاط الصورة من الشبكة (Grid) مباشرة بدلاً من الحاوية لمنع مشكلة التمرير في الجوال
+    const captureGrid = document.getElementById('scheduleGrid');
+    
+    // حفظ اللون الافتراضي للخلفية لتطبيقه على الصورة
+    const currentBg = getComputedStyle(document.body).getPropertyValue('--grid-bg').trim() || '#090d16';
+
+    html2canvas(captureGrid, {
+      scale: 2, 
+      backgroundColor: currentBg,
+      // ضمان التقاط كامل العرض الحقيقي للجدول
+      width: captureGrid.scrollWidth,
+      height: captureGrid.scrollHeight
+    }).then(canvas => {
+      const link = document.createElement('a');
+      link.download = 'جدولي_الجامعي.png';
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    }).catch(err => {
+      console.error("حدث خطأ أثناء التقاط الصورة: ", err);
+      alert("حدث خطأ أثناء تحميل الصورة.");
+    });
+  }
+
+  function parseTimeStr(timeStr) {
+    if(!timeStr) return 0;
+    const parts = timeStr.trim().split(' ');
+    if(parts.length < 2) return 0;
+    const time = parts[0];
+    const ampm = parts[1];
+    
+    let [h, m] = time.split(':').map(Number);
+    if (ampm === 'م' && h !== 12) h += 12;
+    if (ampm === 'ص' && h === 12) h = 0;
+    
+    return h + (m > 30 ? 1 : 0); 
+  }
+
+  function processData() {
+    const raw = document.getElementById('rawInput').value;
+    if (!raw.trim()) { alert('الرجاء إدخال الكود أولاً!'); return; }
+
+    currentCourses = [];
+    courseColors = {};
+
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(`<table>${raw}</table>`, 'text/html');
+    const rows = doc.querySelectorAll('tbody tr[class^="ROW"]');
+
+    rows.forEach(row => {
+      const cols = row.querySelectorAll('td');
+      if (cols.length < 13) return;
+
+      const courseName = cols[2].innerText.trim();
+      const activityType = cols[3].innerText.trim();
+      const crn = cols[4].innerText.trim();
+      const instructor = cols[12].innerText.trim();
+      
+      if (!courseColors[courseName]) {
+        const colorIndex = Object.keys(courseColors).length % PALETTE.length;
+        courseColors[courseName] = PALETTE[colorIndex];
+      }
+
+      const timeRows = cols[10].querySelectorAll('tr.dtr');
+      timeRows.forEach(tRow => {
+        const tCols = tRow.querySelectorAll('td');
+        if (tCols.length >= 3) {
+          const dayNum = tCols[0].innerText.trim();
+          const timeText = tCols[1].innerText.trim();
+          const roomText = tCols[2].innerText.trim();
+
+          const dayName = DAYS[dayNum];
+          const timeParts = timeText.split('-');
+          if (timeParts.length === 2 && dayName) {
+            const startH = parseTimeStr(timeParts[0]);
+            const endH = parseTimeStr(timeParts[1]);
+
+            if(startH > 0 && endH > 0) {
+              currentCourses.push({
+                name: courseName, type: activityType, crn: crn,
+                inst: instructor, room: roomText, day: dayName,
+                start: startH, end: Math.max(startH + 1, endH)
+              });
+            }
+          }
+        }
+      });
+    });
+
+    if (currentCourses.length === 0) {
+      alert("لم يتم العثور على مقررات صحيحة. تأكد من لصق كود الجدول كاملًا.");
+      return;
+    }
+
+    renderColorPanel();
+    renderGrid();
+    document.getElementById('downloadBtn').style.display = 'flex';
+  }
+
+  function renderColorPanel() {
+    const panel = document.getElementById('colorPanel');
+    const grid = document.getElementById('colorsGrid');
+    grid.innerHTML = '';
+    
+    if (Object.keys(courseColors).length === 0) {
+      panel.style.display = 'none'; return;
+    }
+
+    panel.style.display = 'block';
+
+    Object.keys(courseColors).forEach(course => {
+      const div = document.createElement('div');
+      div.className = 'color-item';
+      
+      const input = document.createElement('input');
+      input.type = 'color';
+      input.value = courseColors[course];
+      input.onchange = (e) => {
+        courseColors[course] = e.target.value;
+        renderGrid();
+      };
+
+      const span = document.createElement('span');
+      span.innerText = course;
+
+      div.appendChild(input);
+      div.appendChild(span);
+      grid.appendChild(div);
+    });
+  }
+
+  function renderGrid() {
+    const grid = document.getElementById('scheduleGrid');
+    grid.innerHTML = '';
+
+    grid.appendChild(createCell('', 'cell-header'));
+    HOURS_LABELS.forEach(h => grid.appendChild(createCell(h, 'cell-header')));
+
+    const activeDays = new Set();
+    const dayNames = Object.values(DAYS);
+
+    dayNames.forEach(day => {
+      grid.appendChild(createCell(day, 'day-name'));
+      const dayCourses = currentCourses.filter(c => c.day === day);
+      if (dayCourses.length > 0) activeDays.add(day);
+
+      let currentHour = START_HOUR;
+
+      while (currentHour < END_HOUR) {
+        const match = dayCourses.find(c => c.start === currentHour);
+        
+        if (match) {
+          let span = match.end - match.start;
+          if (currentHour + span > END_HOUR) span = END_HOUR - currentHour;
+
+          const cardCell = document.createElement('div');
+          cardCell.className = 'cell';
+          cardCell.style.gridColumn = `span ${span}`;
+          
+          const color = courseColors[match.name];
+          
+          cardCell.innerHTML = `
+            <div class="course-card" style="border-color:${color}; background-color:${color}33; color: var(--text-main);">
+              <div class="c-name" style="color:${color}; filter: brightness(1.2);">${match.name}</div>
+              <div class="c-type">${match.type} - ${match.crn}</div>
+              <div class="c-room">${match.room}</div>
+              <div class="c-inst">${match.inst}</div>
+            </div>
+          `;
+          grid.appendChild(cardCell);
+          currentHour += span;
+        } else {
+          grid.appendChild(createCell('', 'cell'));
+          currentHour++;
+        }
+      }
+    });
+
+    document.getElementById('statsDisplay').innerText = `أيام الدوام: ${activeDays.size} • إجمالي المحاضرات: ${currentCourses.length}`;
+  }
+
+  function createCell(text, className) {
+    const div = document.createElement('div');
+    div.className = className;
+    div.innerText = text;
+    return div;
+  }
+</script>
+</body>
+</html>
