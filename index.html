@@ -110,6 +110,9 @@
     .c-type { font-size: 11px; margin-bottom: 2px; font-weight: bold; opacity: 0.9; }
     .c-room { font-size: 11px; margin-top: 3px; font-weight: bold; }
     .c-inst { font-size: 11px; margin-top: 4px; color: var(--text-sub); font-weight: bold; }
+    
+    /* تنسيق خاص للوقت لضمان عدم انعكاس الأرقام */
+    .c-time { font-size: 11px; font-weight: bold; margin-top: 4px; direction: ltr; display: inline-block; }
 
     @media (max-width: 768px) {
       .header-actions { flex-direction: column; align-items: flex-start; }
@@ -237,7 +240,7 @@
       timeRows.forEach(tRow => {
         const tCols = tRow.querySelectorAll('td');
         if (tCols.length >= 3) {
-          const rawDays = tCols[0].innerText.trim(); // قد تحتوي على رقم واحد أو أرقام مدمجة مثل "3 5"
+          const rawDays = tCols[0].innerText.trim(); 
           const timeText = tCols[1].innerText.trim();
           const roomText = tCols[2].innerText.trim() || 'قاعة غير محددة';
 
@@ -247,16 +250,17 @@
             const endH = parseTimeStr(timeParts[1]);
 
             if(startH > 0 && endH > 0) {
-              // استخراج كل الأرقام الموجودة في خانة الأيام حتى لو كانت مدمجة بمسافات
               const dayNumbers = rawDays.match(/\d+/g);
               if (dayNumbers) {
                 dayNumbers.forEach(dayNum => {
                   const dayName = DAYS[dayNum];
                   if (dayName) {
+                    // حفظ الوقت النصي الدقيق لهذه المحاضرة تحديداً
                     currentCourses.push({
                       name: courseName, type: activityType, crn: crn,
                       inst: instructor, room: roomText, day: dayName,
-                      start: startH, end: Math.max(startH + 1, endH)
+                      start: startH, end: Math.max(startH + 1, endH),
+                      timeLabel: timeText // تمت إضافة الوقت هنا!
                     });
                   }
                 });
@@ -339,12 +343,14 @@
           
           const color = courseColors[match.name];
           
+          // دمج الوقت بشكل صحيح باستخدام timeLabel
           cardCell.innerHTML = `
             <div class="course-card" style="border-color:${color}; background-color:${color}33; color: var(--text-main);">
               <div class="c-name" style="color:${color}; filter: brightness(1.2);">${match.name}</div>
               <div class="c-type">${match.type} - ${match.crn}</div>
               <div class="c-room">${match.room}</div>
               <div class="c-inst">${match.inst}</div>
+              <div class="c-time">${match.timeLabel}</div>
             </div>
           `;
           grid.appendChild(cardCell);
