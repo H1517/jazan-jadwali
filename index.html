@@ -54,11 +54,37 @@
       background: var(--card-bg); color: var(--text-main);
       border: 1px solid var(--border-color); padding: 8px 14px; border-radius: 6px;
       cursor: pointer; font-weight: bold; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      text-decoration: none;
     }
     .theme-btn:hover { background: var(--border-color); }
     .btn-primary-action { background: var(--btn-bg); color: #fff; border-color: var(--btn-bg); }
     .btn-primary-action:hover { background: var(--btn-hover); }
     .btn-success-action { background: var(--success-bg); color: #fff; border-color: var(--success-bg); }
+    .btn-video-action { background: rgba(16, 185, 129, 0.15); color: var(--success-bg); border-color: var(--success-bg); }
+    .btn-video-action:hover { background: var(--success-bg); color: #fff; }
+
+    /* نافذة الفيديو المنبثقة (Modal) */
+    .video-modal-overlay {
+      display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.78);
+      z-index: 9999; align-items: center; justify-content: center; padding: 15px;
+      backdrop-filter: blur(4px);
+    }
+    .video-modal-overlay.open { display: flex; }
+    .video-modal-box {
+      background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 12px;
+      width: 100%; max-width: 900px; overflow: hidden; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+    }
+    .video-modal-header {
+      display: flex; justify-content: space-between; align-items: center; padding: 12px 16px;
+      border-bottom: 1px solid var(--border-color); gap: 10px; flex-wrap: wrap;
+    }
+    .video-modal-header h3 { margin: 0; font-size: 16px; }
+    .video-frame-container {
+      position: relative; width: 100%; padding-top: 56.25%; background: #000;
+    }
+    .video-frame-container iframe {
+      position: absolute; inset: 0; width: 100%; height: 100%; border: 0;
+    }
 
     /* التبويبات الرئيسية */
     .tabs-bar { display: flex; gap: 10px; margin-bottom: 15px; border-bottom: 2px solid var(--border-color); padding-bottom: 10px; flex-wrap: wrap; }
@@ -210,8 +236,25 @@
     </div>
     
     <div class="buttons-group">
+      <button class="theme-btn btn-video-action" onclick="openVideoModal()">🎬 فيديو شرح الاستخدام</button>
       <button class="theme-btn" onclick="toggleManualBox()">➕ إضافة مادة يدوياً</button>
       <button class="theme-btn" onclick="toggleTheme()">المظهر 🌓</button>
+    </div>
+  </div>
+
+  <!-- نافذة فيديو الشرح المنبثقة -->
+  <div class="video-modal-overlay" id="videoModal" onclick="closeVideoModal(event)">
+    <div class="video-modal-box" onclick="event.stopPropagation()">
+      <div class="video-modal-header">
+        <h3>🎬 شرح طريقة استخدام الموقع</h3>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <a class="theme-btn" href="https://drive.google.com/file/d/1y3sAupD3b8mVDnIZQ7zBSa4uPnCZmcrL/view?usp=sharing" target="_blank" rel="noopener">فتح في نافذة جديدة ↗️</a>
+          <button class="theme-btn" onclick="closeVideoModal()">إغلاق ✖</button>
+        </div>
+      </div>
+      <div class="video-frame-container">
+        <iframe id="tutorialIframe" allow="autoplay; fullscreen" allowfullscreen></iframe>
+      </div>
     </div>
   </div>
 
@@ -360,6 +403,7 @@
 </div>
 
 <script>
+  const TUTORIAL_EMBED_URL = 'https://drive.google.com/file/d/1y3sAupD3b8mVDnIZQ7zBSa4uPnCZmcrL/preview';
   const DAYS = { 1: 'الأحد', 2: 'الإثنين', 3: 'الثلاثاء', 4: 'الأربعاء', 5: 'الخميس' };
   const ABS_MIN_HOUR = 8;
   const ABS_MAX_HOUR = 20;
@@ -373,6 +417,24 @@
   let courseColors = {};
   let courseCreditsMap = {};
   let parsedSubjects = {};
+
+  function openVideoModal() {
+    const modal = document.getElementById('videoModal');
+    const iframe = document.getElementById('tutorialIframe');
+    iframe.src = TUTORIAL_EMBED_URL;
+    modal.classList.add('open');
+  }
+
+  function closeVideoModal() {
+    const modal = document.getElementById('videoModal');
+    const iframe = document.getElementById('tutorialIframe');
+    modal.classList.remove('open');
+    iframe.src = '';
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeVideoModal();
+  });
 
   function formatHourAxis(h) {
     if (h === 12) return '12 PM';
@@ -796,7 +858,6 @@
     const rows = doc.querySelectorAll('tbody tr[class^="ROW"]');
 
     rows.forEach(row => {
-      // أخذ الخلايا المباشرة لصف المادة فقط لتجنب خلايا الجدول الداخلي للأوقات
       const cols = Array.from(row.children).filter(el => el.tagName === 'TD');
       if (cols.length < 12) return;
 
@@ -805,7 +866,6 @@
       const crn = cols[4]?.innerText.trim() || '';
       const hrsVal = parseInt(cols[5]?.innerText.trim()) || 0;
       
-      // استخراج اسم المحاضر من عمود المحاضر (عادة العمود 12 أو آخر عمود نصي لا يحتوي على أوقات أو أرقام فقط)
       let rawInst = cols[12]?.innerText.trim() || '';
       if (!rawInst || /[0-9]{1,2}:[0-9]{2}/.test(rawInst)) {
         rawInst = '';
