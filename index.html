@@ -191,16 +191,9 @@
       border-style: dashed !important;
       background-color: rgba(239, 68, 68, 0.22) !important;
     }
-    .del-card-btn {
-      position: absolute; top: 3px; left: 4px; background: rgba(0,0,0,0.45); color: #fff;
-      border: none; border-radius: 4px; width: 18px; height: 18px; font-size: 11px; line-height: 1;
-      cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: 0.7;
-    }
-    .del-card-btn:hover { opacity: 1; background: var(--danger-bg); }
     .c-name { font-size: 12px; font-weight: bold; margin-bottom: 2px; }
     .c-type { 
       font-size: 10.5px; margin-bottom: 2px; font-weight: bold; opacity: 0.95;
-      background: rgba(150, 150, 150, 0.14); padding: 1px 6px; border-radius: 4px;
     }
     .c-room { font-size: 11px; margin-top: 2px; font-weight: bold; }
     .c-inst { 
@@ -492,34 +485,48 @@
     const includeClosed = document.getElementById('includeClosedChk').checked;
 
     Object.values(parsedSubjects).forEach(subj => {
-      const theories = subj.rawRows.filter(r => r.act.includes('نظري'));
-      const labs = subj.rawRows.filter(r => !r.act.includes('نظري'));
+      const hasTheory = subj.rawRows.some(r => r.act.includes('نظري'));
+      const hasLab = subj.rawRows.some(r => !r.act.includes('نظري'));
       subj.options = [];
 
-      if (theories.length > 0 && labs.length > 0) {
-        let pairedDirect = true;
-        for (let i = 0; i < subj.rawRows.length; i++) {
-          const item = subj.rawRows[i];
-          if (item.act.includes('نظري')) {
-            const nextItem = subj.rawRows[i + 1];
-            if (nextItem && !nextItem.act.includes('نظري')) {
-              if (includeClosed || (item.isOpen && nextItem.isOpen)) {
-                subj.options.push({
-                  crns: [item.crn, nextItem.crn],
-                  meetings: [...item.meetings, ...nextItem.meetings]
-                });
-              }
-              i++;
-            } else {
-              pairedDirect = false;
-            }
+      if (hasTheory && hasLab) {
+        // تجميع كل شعبة نظرية مع الشعب العملية التابعة لها مباشرة في جدول الجامعة
+        const groups = [];
+        let currentTheory = null;
+
+        subj.rawRows.forEach(row => {
+          if (row.act.includes('نظري')) {
+            currentTheory = { theory: row, labs: [] };
+            groups.push(currentTheory);
+          } else if (currentTheory) {
+            currentTheory.labs.push(row);
           }
-        }
-        if (!pairedDirect && subj.options.length === 0) {
+        });
+
+        groups.forEach(g => {
+          if (!includeClosed && !g.theory.isOpen) return;
+          if (g.labs.length > 0) {
+            g.labs.forEach(lab => {
+              if (!includeClosed && !lab.isOpen) return;
+              subj.options.push({
+                crns: [g.theory.crn, lab.crn],
+                meetings: [...g.theory.meetings, ...lab.meetings]
+              });
+            });
+          } else {
+            subj.options.push({
+              crns: [g.theory.crn],
+              meetings: [...g.theory.meetings]
+            });
+          }
+        });
+
+        // خطة بديلة في حال لم تكن مرتبة بالتسلسل التقليدي
+        if (subj.options.length === 0) {
+          const theories = subj.rawRows.filter(r => r.act.includes('نظري') && (includeClosed || r.isOpen));
+          const labs = subj.rawRows.filter(r => !r.act.includes('نظري') && (includeClosed || r.isOpen));
           theories.forEach(t => {
-            if (!includeClosed && !t.isOpen) return;
             labs.forEach(l => {
-              if (!includeClosed && !l.isOpen) return;
               subj.options.push({
                 crns: [t.crn, l.crn],
                 meetings: [...t.meetings, ...l.meetings]
@@ -571,14 +578,15 @@
       const act = row.querySelector('.ocAct')?.innerText.trim() || 'نظري';
       const crn = row.querySelector('.ocSec')?.innerText.trim() || '';
       const hrsText = row.querySelector('.ocHrs')?.innerText.trim() || '';
-      const statusText = row.querySelector('[id$=":stT"]')?.innerText.trim() || 'مفتوحة';
+      const statusText = row.querySelector('[id$=":stT"]')?.innerText.trim() || '';
+      const isClosedEl = row.querySelector('.ps.closed') !== null || statusText.includes('مغلقة');
+      const isOpen = !isClosedEl && (statusText.includes('مفتوحة') || row.querySelector('.ps.open') !== null);
+
       const instRaw = row.querySelector('input[id$=":instructor"]')?.value || '';
       const inst = cleanInstructorName(instRaw);
       const secData = row.querySelector('input[id$=":section"]')?.value.trim() || '';
 
       if (!code || !name) return;
-
-      const isOpen = statusText.includes('مفتوحة') || row.querySelector('.ps.open') !== null;
 
       if (!parsedSubjects[code]) {
         parsedSubjects[code] = {
@@ -594,11 +602,11 @@
       const meetings = [];
       const segments = secData.split('@n');
       segments.forEach(seg => {
-        const match = seg.match(/([\d\s]+)\s*@t\s*([^@]+?)\s*@r\s*(.+)/);
+        const match = seg.match(/([\d\s]+)\s*@t\s*([^@]+?)\s*@r\s*(.*)/);
         if (match) {
           const daysNums = match[1].trim().split(/\s+/).filter(Boolean);
           const timeRange = match[2].trim();
-          const room = match[3].trim();
+          const room = match[3].trim() || 'غير محدد';
           const timeParts = timeRange.split('-');
           if (timeParts.length === 2) {
             const startH = parseTimeStr(timeParts[0]);
@@ -762,7 +770,7 @@
     const selectedSubjects = checkedBoxes.map(cb => parsedSubjects[cb.value]);
     const emptySubj = selectedSubjects.find(s => s.options.length === 0);
     if (emptySubj) {
-      alert(`المادة "${emptySubj.name}" لا تحتوي على أي شعب مسجلة في كود الصفحة (حتى المغلقة). يرجى إلغاء تحديدها.`);
+      alert(`المادة "${emptySubj.name}" لا تحتوي على شعب مفتوحة حالياً. يمكنك تفعيل خيار "تضمين الشعب المغلقة" أو إلغاء تحديدها.`);
       return;
     }
 
@@ -980,7 +988,7 @@
   }
 
   // ==========================================
-  // 4. الإضافة اليدوية والحذف وكشف التعارضات
+  // 4. الإضافة اليدوية وكشف التعارضات
   // ==========================================
   function addManualCourse() {
     const name = document.getElementById('mName').value.trim();
@@ -1022,24 +1030,6 @@
       schedulesList[0].meetings.push(newMeeting);
       if (!schedulesList[0].crns.includes(crn)) schedulesList[0].crns.push(crn);
     }
-
-    renderColorPanel();
-    renderAllSchedulesFeed();
-  }
-
-  function removeCourseItem(schedIdx, meetingIdx) {
-    const sched = schedulesList[schedIdx];
-    if (!sched) return;
-    sched.meetings.splice(meetingIdx, 1);
-
-    const remainingNames = new Set();
-    schedulesList.forEach(s => s.meetings.forEach(m => remainingNames.add(m.name)));
-    Object.keys(courseColors).forEach(k => {
-      if (!remainingNames.has(k)) {
-        delete courseColors[k];
-        delete courseCreditsMap[k];
-      }
-    });
 
     renderColorPanel();
     renderAllSchedulesFeed();
@@ -1116,7 +1106,7 @@
           </div>
         </div>
       `;
-      buildGridDOM(document.getElementById('emptyPreviewGrid'), [], -1, new Set());
+      buildGridDOM(document.getElementById('emptyPreviewGrid'), [], new Set());
       return;
     }
 
@@ -1156,11 +1146,11 @@
 
       feed.appendChild(block);
       const gridEl = document.getElementById(`grid-card-${sIdx}`);
-      buildGridDOM(gridEl, sched.meetings, sIdx, conflictIndices);
+      buildGridDOM(gridEl, sched.meetings, conflictIndices);
     });
   }
 
-  function buildGridDOM(gridEl, meetings, schedIdx, conflictSet) {
+  function buildGridDOM(gridEl, meetings, conflictSet) {
     let dynamicStart = 8;
     let dynamicEnd = 8 + MIN_GRID_COLUMNS;
 
@@ -1218,7 +1208,6 @@
             card.style.backgroundColor = `${color}33`;
             card.style.color = 'var(--text-main)';
             card.innerHTML = `
-              ${schedIdx >= 0 ? `<button class="del-card-btn" title="حذف من الجدول" onclick="removeCourseItem(${schedIdx}, ${match._idx})">×</button>` : ''}
               <div class="c-name" style="color:${color}; filter: brightness(1.2);">${match.name}</div>
               <div class="c-type">${match.type}${match.crn ? ` • شعبة: <bdi dir="ltr">${match.crn}</bdi>` : ''}</div>
               <div class="c-room">${match.room}</div>
