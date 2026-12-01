@@ -176,7 +176,7 @@
       border-radius: 10px; overflow: hidden; margin: 0 auto;
     }
     .cell { 
-      background-color: var(--cell-bg); min-height: 118px; 
+      background-color: var(--cell-bg); min-height: 122px; 
       display: flex; flex-direction: column; gap: 4px; align-items: center; justify-content: center; padding: 5px; position: relative; 
     }
     .cell-header { background-color: var(--cell-header); color: var(--text-sub); font-size: 12.5px; font-weight: bold; min-height: 42px; }
@@ -198,8 +198,11 @@
     }
     .del-card-btn:hover { opacity: 1; background: var(--danger-bg); }
     .c-name { font-size: 12px; font-weight: bold; margin-bottom: 2px; }
-    .c-type { font-size: 10.5px; margin-bottom: 2px; font-weight: bold; opacity: 0.9; }
-    .c-room { font-size: 11px; margin-top: 1px; font-weight: bold; }
+    .c-type { 
+      font-size: 10.5px; margin-bottom: 2px; font-weight: bold; opacity: 0.95;
+      background: rgba(150, 150, 150, 0.14); padding: 1px 6px; border-radius: 4px;
+    }
+    .c-room { font-size: 11px; margin-top: 2px; font-weight: bold; }
     .c-inst { 
       font-size: 10.5px; margin-top: 2px; color: var(--text-main); opacity: 0.88; font-weight: 600;
       max-width: 100%; overflow: hidden; text-overflow: ellipsis;
@@ -271,7 +274,7 @@
     <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
       <button class="primary-btn" onclick="parseOfferedCourses()">استخراج المواد المطروحة 🔍</button>
       <label style="font-size:13px; color:var(--text-sub); display:flex; align-items:center; gap:6px; cursor:pointer;">
-        <input type="checkbox" id="includeClosedChk"> تضمين الشعب المغلقة
+        <input type="checkbox" id="includeClosedChk" onchange="handleClosedToggle()"> تضمين الشعب المغلقة
       </label>
     </div>
 
@@ -340,7 +343,7 @@
         <option value="نظري">نظري</option>
         <option value="عملي">عملي</option>
       </select>
-      <input type="text" id="mCrn" placeholder="رقم الشعبة (اختياري)">
+      <input type="text" id="mCrn" placeholder="رقم الشعبة (مثال: 17881)">
       <input type="text" id="mInst" placeholder="اسم الدكتور / المحاضر (اختياري)">
       <input type="text" id="mRoom" placeholder="القاعة (مثال: F153)">
       <select id="mDay">
@@ -485,11 +488,72 @@
   // ==========================================
   // 1. تحليل كود صفحة "المقررات المطروحة وفق الخطة"
   // ==========================================
+  function rebuildSubjectOptions() {
+    const includeClosed = document.getElementById('includeClosedChk').checked;
+
+    Object.values(parsedSubjects).forEach(subj => {
+      const theories = subj.rawRows.filter(r => r.act.includes('نظري'));
+      const labs = subj.rawRows.filter(r => !r.act.includes('نظري'));
+      subj.options = [];
+
+      if (theories.length > 0 && labs.length > 0) {
+        let pairedDirect = true;
+        for (let i = 0; i < subj.rawRows.length; i++) {
+          const item = subj.rawRows[i];
+          if (item.act.includes('نظري')) {
+            const nextItem = subj.rawRows[i + 1];
+            if (nextItem && !nextItem.act.includes('نظري')) {
+              if (includeClosed || (item.isOpen && nextItem.isOpen)) {
+                subj.options.push({
+                  crns: [item.crn, nextItem.crn],
+                  meetings: [...item.meetings, ...nextItem.meetings]
+                });
+              }
+              i++;
+            } else {
+              pairedDirect = false;
+            }
+          }
+        }
+        if (!pairedDirect && subj.options.length === 0) {
+          theories.forEach(t => {
+            if (!includeClosed && !t.isOpen) return;
+            labs.forEach(l => {
+              if (!includeClosed && !l.isOpen) return;
+              subj.options.push({
+                crns: [t.crn, l.crn],
+                meetings: [...t.meetings, ...l.meetings]
+              });
+            });
+          });
+        }
+      } else {
+        subj.rawRows.forEach(r => {
+          if (!includeClosed && !r.isOpen) return;
+          subj.options.push({
+            crns: [r.crn],
+            meetings: [...r.meetings]
+          });
+        });
+      }
+    });
+  }
+
+  function handleClosedToggle() {
+    if (Object.keys(parsedSubjects).length === 0) return;
+
+    const previouslyChecked = new Set(
+      Array.from(document.querySelectorAll('#offeredCoursesChecklist input:checked')).map(cb => cb.value)
+    );
+
+    rebuildSubjectOptions();
+    renderOfferedChecklist(previouslyChecked);
+  }
+
   function parseOfferedCourses() {
     const raw = document.getElementById('offeredInput').value;
     if (!raw.trim()) { alert('الرجاء لصق كود صفحة المقررات المطروحة أولاً!'); return; }
 
-    const includeClosed = document.getElementById('includeClosedChk').checked;
     const parser = new DOMParser();
     const doc = parser.parseFromString(raw, 'text/html');
     const rows = doc.querySelectorAll('.ocSRow');
@@ -565,53 +629,7 @@
       });
     });
 
-    Object.values(parsedSubjects).forEach(subj => {
-      const theories = subj.rawRows.filter(r => r.act.includes('نظري'));
-      const labs = subj.rawRows.filter(r => !r.act.includes('نظري'));
-      subj.options = [];
-
-      if (theories.length > 0 && labs.length > 0) {
-        let pairedDirect = true;
-        for (let i = 0; i < subj.rawRows.length; i++) {
-          const item = subj.rawRows[i];
-          if (item.act.includes('نظري')) {
-            const nextItem = subj.rawRows[i + 1];
-            if (nextItem && !nextItem.act.includes('نظري')) {
-              if (includeClosed || (item.isOpen && nextItem.isOpen)) {
-                subj.options.push({
-                  crns: [item.crn, nextItem.crn],
-                  meetings: [...item.meetings, ...nextItem.meetings]
-                });
-              }
-              i++;
-            } else {
-              pairedDirect = false;
-            }
-          }
-        }
-        if (!pairedDirect && subj.options.length === 0) {
-          theories.forEach(t => {
-            if (!includeClosed && !t.isOpen) return;
-            labs.forEach(l => {
-              if (!includeClosed && !l.isOpen) return;
-              subj.options.push({
-                crns: [t.crn, l.crn],
-                meetings: [...t.meetings, ...l.meetings]
-              });
-            });
-          });
-        }
-      } else {
-        subj.rawRows.forEach(r => {
-          if (!includeClosed && !r.isOpen) return;
-          subj.options.push({
-            crns: [r.crn],
-            meetings: [...r.meetings]
-          });
-        });
-      }
-    });
-
+    rebuildSubjectOptions();
     renderOfferedChecklist();
   }
 
@@ -624,7 +642,7 @@
     return 9000 + (anyDigit ? parseInt(anyDigit[1], 10) : 999);
   }
 
-  function renderOfferedChecklist() {
+  function renderOfferedChecklist(previouslyChecked = new Set()) {
     const container = document.getElementById('offeredCoursesChecklist');
     container.innerHTML = '';
     const subjectsList = Object.values(parsedSubjects);
@@ -642,10 +660,11 @@
     });
 
     subjectsList.forEach(subj => {
+      const isChecked = previouslyChecked.has(subj.code);
       const card = document.createElement('label');
-      card.className = 'course-check-card';
+      card.className = 'course-check-card' + (isChecked ? ' selected' : '');
       card.innerHTML = `
-        <input type="checkbox" value="${subj.code}" onchange="updateSelectedHours(this)">
+        <input type="checkbox" value="${subj.code}" ${isChecked ? 'checked' : ''} onchange="updateSelectedHours(this)">
         <div class="cc-info">
           <span class="cc-title">${subj.name}</span>
           <span class="cc-meta">${subj.code} • ${subj.hours} ساعات • (${subj.options.length} خيارات متاحة)</span>
@@ -732,6 +751,8 @@
   }
 
   function generateAllCombinations() {
+    rebuildSubjectOptions();
+
     const checkedBoxes = Array.from(document.querySelectorAll('#offeredCoursesChecklist input:checked'));
     if (checkedBoxes.length === 0) {
       alert('اختر مادة واحدة على الأقل لتوليد الجدول!');
@@ -741,7 +762,7 @@
     const selectedSubjects = checkedBoxes.map(cb => parsedSubjects[cb.value]);
     const emptySubj = selectedSubjects.find(s => s.options.length === 0);
     if (emptySubj) {
-      alert(`المادة "${emptySubj.name}" لا تحتوي على شعب مفتوحة حالياً. جرب تفعيل خيار "تضمين الشعب المغلقة" أو ألغِ تحديدها.`);
+      alert(`المادة "${emptySubj.name}" لا تحتوي على أي شعب مسجلة في كود الصفحة (حتى المغلقة). يرجى إلغاء تحديدها.`);
       return;
     }
 
@@ -1199,7 +1220,7 @@
             card.innerHTML = `
               ${schedIdx >= 0 ? `<button class="del-card-btn" title="حذف من الجدول" onclick="removeCourseItem(${schedIdx}, ${match._idx})">×</button>` : ''}
               <div class="c-name" style="color:${color}; filter: brightness(1.2);">${match.name}</div>
-              <div class="c-type">${match.type} - ${match.crn}</div>
+              <div class="c-type">${match.type}${match.crn ? ` • شعبة: <bdi dir="ltr">${match.crn}</bdi>` : ''}</div>
               <div class="c-room">${match.room}</div>
               ${match.inst ? `<div class="c-inst">👨‍🏫 ${match.inst}</div>` : ''}
               <div class="c-time"><bdi dir="rtl">${match.timeLabel}</bdi></div>
