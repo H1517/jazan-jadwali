@@ -22,6 +22,7 @@
       --frame-color: #475569;
       --success-bg: #10b981;
       --danger-bg: #ef4444;
+      --warn-bg: #f59e0b;
     }
 
     [data-theme="light"] {
@@ -38,6 +39,7 @@
       --frame-color: #94a3b8;
       --success-bg: #059669;
       --danger-bg: #dc2626;
+      --warn-bg: #d97706;
     }
 
     * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; transition: background-color 0.25s, color 0.25s, border-color 0.25s; }
@@ -106,16 +108,21 @@
     button.primary-btn:hover { background: var(--btn-hover); }
 
     /* اختيار المواد والفلاتر في مولد التسجيل */
-    .courses-select-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-bottom: 15px; }
+    .courses-select-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; margin-bottom: 15px; }
     .course-check-card {
       background: var(--grid-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px 12px;
-      display: flex; align-items: flex-start; gap: 10px; cursor: pointer; user-select: none;
+      display: flex; flex-direction: column; gap: 8px; user-select: none;
     }
     .course-check-card.selected { border-color: var(--btn-bg); background: rgba(59, 130, 246, 0.14); }
-    .course-check-card input { margin-top: 4px; width: 17px; height: 17px; accent-color: var(--btn-bg); cursor: pointer; }
-    .cc-info { display: flex; flex-direction: column; gap: 3px; }
+    .cc-top { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+    .cc-top input { margin-top: 4px; width: 17px; height: 17px; accent-color: var(--btn-bg); cursor: pointer; }
+    .cc-info { display: flex; flex-direction: column; gap: 3px; flex: 1; }
     .cc-title { font-weight: bold; font-size: 13.5px; color: var(--text-main); }
     .cc-meta { font-size: 12px; color: var(--text-sub); }
+    .pin-select {
+      width: 100%; background: var(--card-bg); color: var(--text-main); border: 1px solid var(--border-color);
+      padding: 6px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
 
     .filters-row { display: flex; flex-wrap: wrap; gap: 15px; align-items: flex-end; background: var(--grid-bg); padding: 12px; border-radius: 8px; border: 1px solid var(--border-color); margin-bottom: 12px; }
     .filter-group { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 180px; }
@@ -162,7 +169,12 @@
       background: rgba(239, 68, 68, 0.15); border: 1px solid var(--danger-bg); color: #fca5a5;
       padding: 8px 12px; border-radius: 6px; margin-bottom: 12px; font-weight: bold; font-size: 13px;
     }
+    .exam-conflict-banner {
+      background: rgba(245, 158, 11, 0.15); border: 1px solid var(--warn-bg); color: #fcd34d;
+      padding: 8px 12px; border-radius: 6px; margin-bottom: 12px; font-weight: bold; font-size: 13px;
+    }
     [data-theme="light"] .conflict-banner { color: #b91c1c; }
+    [data-theme="light"] .exam-conflict-banner { color: #b45309; }
 
     .scroll-hint { display: none; text-align: center; color: var(--text-sub); font-size: 12px; margin-bottom: 8px; font-weight: bold; }
 
@@ -274,7 +286,7 @@
     <!-- خطوة 2: اختيار المواد والشروط -->
     <div id="generatorControls" style="display:none; margin-top: 20px; border-top: 1px solid var(--border-color); padding-top: 15px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
-        <strong style="font-size:15px;">2. حدد المواد التي ترغب بتسجيلها (مرتبة حسب المستوى):</strong>
+        <strong style="font-size:15px;">2. حدد المواد التي ترغب بتسجيلها (يمكنك تثبيت شعبة معينة لكل مادة):</strong>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
           <button class="theme-btn" style="padding:4px 10px; font-size:12px;" onclick="toggleAllOffered(false)">إلغاء تحديد الكل</button>
           <span id="selectedHoursBadge" style="background:var(--grid-bg); padding:4px 12px; border-radius:6px; border:1px solid var(--border-color); font-size:13px; font-weight:bold;">الساعات المختارة: 0</span>
@@ -395,7 +407,7 @@
 </div>
 
 <div class="footer">
-  تطوير وبرمجة الطالب: <span>حسام شربيني | eng.Hossam</span>
+  تطوير وبرمجة الطالب: <span>حسام هشام | eng.Hossam</span>
 </div>
 
 <script>
@@ -413,6 +425,7 @@
   let courseColors = {};
   let courseCreditsMap = {};
   let parsedSubjects = {};
+  let extractedStudentInfo = { name: '', major: '' };
 
   function openVideoModal() {
     const modal = document.getElementById('videoModal');
@@ -497,42 +510,40 @@
 
     Object.values(parsedSubjects).forEach(subj => {
       subj.options = [];
-      let pendingTheory = null;
 
-      subj.rawRows.forEach(row => {
-        const isTheory = row.act.includes('نظري');
+      const validRows = subj.rawRows.filter(r => includeClosed || r.isOpen);
+      const theories = validRows.filter(r => r.act.includes('نظري'));
+      const labs = validRows.filter(r => !r.act.includes('نظري'));
 
-        if (isTheory) {
-          if (pendingTheory && (includeClosed || pendingTheory.isOpen)) {
-            subj.options.push({
-              crns: [pendingTheory.crn],
-              meetings: [...pendingTheory.meetings]
-            });
-          }
-          pendingTheory = row;
-        } else {
-          if (pendingTheory) {
-            if ((includeClosed || (pendingTheory.isOpen && row.isOpen)) && !hasTimeOverlap(pendingTheory.meetings, row.meetings)) {
+      if (theories.length > 0 && labs.length > 0) {
+        // ربط كل شعبة نظري بكل شعبة عملي غير متعارضة معها
+        for (const th of theories) {
+          for (const lb of labs) {
+            if (!hasTimeOverlap(th.meetings, lb.meetings)) {
+              const instLabel = th.inst || lb.inst || 'غير محدد';
               subj.options.push({
-                crns: [pendingTheory.crn, row.crn],
-                meetings: [...pendingTheory.meetings, ...row.meetings]
+                id: `${th.crn}+${lb.crn}`,
+                label: `نظري ${th.crn} + عملي ${lb.crn} (${instLabel})`,
+                crns: [th.crn, lb.crn],
+                meetings: [...th.meetings, ...lb.meetings],
+                examPeriod: th.examPeriod || lb.examPeriod || ''
               });
             }
-            pendingTheory = null;
-          } else if (includeClosed || row.isOpen) {
-            subj.options.push({
-              crns: [row.crn],
-              meetings: [...row.meetings]
-            });
           }
         }
-      });
-
-      if (pendingTheory && (includeClosed || pendingTheory.isOpen)) {
-        subj.options.push({
-          crns: [pendingTheory.crn],
-          meetings: [...pendingTheory.meetings]
-        });
+      } else {
+        // مادة نظري فقط أو عملي فقط
+        const singleList = theories.length > 0 ? theories : labs;
+        for (const item of singleList) {
+          const instLabel = item.inst || 'غير محدد';
+          subj.options.push({
+            id: `${item.crn}`,
+            label: `شعبة ${item.crn} (${instLabel})`,
+            crns: [item.crn],
+            meetings: [...item.meetings],
+            examPeriod: item.examPeriod || ''
+          });
+        }
       }
     });
   }
@@ -541,11 +552,15 @@
     if (Object.keys(parsedSubjects).length === 0) return;
 
     const previouslyChecked = new Set(
-      Array.from(document.querySelectorAll('#offeredCoursesChecklist input:checked')).map(cb => cb.value)
+      Array.from(document.querySelectorAll('#offeredCoursesChecklist input[type="checkbox"]:checked')).map(cb => cb.value)
     );
+    const previousPins = {};
+    document.querySelectorAll('#offeredCoursesChecklist .pin-select').forEach(sel => {
+      if (sel.value) previousPins[sel.getAttribute('data-code')] = sel.value;
+    });
 
     rebuildSubjectOptions();
-    renderOfferedChecklist(previouslyChecked);
+    renderOfferedChecklist(previouslyChecked, previousPins);
   }
 
   function parseOfferedCourses() {
@@ -554,7 +569,17 @@
 
     const parser = new DOMParser();
     const doc = parser.parseFromString(raw, 'text/html');
-    const rows = doc.querySelectorAll('.ocSRow');
+
+    // استخراج بيانات الطالب إن وجدت
+    const stName = doc.getElementById('studNameText')?.textContent.trim() || '';
+    const stMajor = doc.getElementById('majorName')?.textContent.trim() || '';
+    extractedStudentInfo = { name: stName, major: stMajor };
+
+    // القراءة من الحاوية الأصلية #ocList أولاً لضمان عدم تكرار الصفوف المنسوخة في البطاقات أو الجدول
+    let rows = doc.querySelectorAll('#ocList .ocSRow');
+    if (rows.length === 0) {
+      rows = doc.querySelectorAll('.ocSRow');
+    }
 
     if (rows.length === 0) {
       alert('لم يتم العثور على مقررات مطروحة! تأكد من نسخ كود صفحة "المقررات المطروحة وفق الخطة" بشكل صحيح.');
@@ -564,69 +589,90 @@
     parsedSubjects = {};
 
     rows.forEach(row => {
-      const code = row.querySelector('.ocCode')?.innerText.trim() || '';
-      const name = row.querySelector('.ocName')?.innerText.trim() || '';
-      const act = row.querySelector('.ocAct')?.innerText.trim() || 'نظري';
-      const crn = row.querySelector('.ocSec')?.innerText.trim() || '';
-      const hrsText = row.querySelector('.ocHrs')?.innerText.trim() || '';
-      const statusText = row.querySelector('[id$=":stT"]')?.innerText.trim() || '';
+      const code = row.querySelector('.ocCode')?.textContent.trim() || '';
+      if (!code || code.replace(/-/g, '').trim() === '') return;
+
+      const name = row.querySelector('.ocName')?.textContent.trim() || '';
+      const act = row.querySelector('.ocAct')?.textContent.trim() || 'نظري';
+      const crn = row.querySelector('.ocSec')?.textContent.trim() || '';
+      const hrsText = row.querySelector('.ocHrs')?.textContent.trim() || '';
+      const statusText = row.querySelector('[id$=":stT"]')?.textContent.trim() || '';
       const isClosedEl = row.querySelector('.ps.closed') !== null || statusText.includes('مغلقة');
       const isOpen = !isClosedEl && (statusText.includes('مفتوحة') || row.querySelector('.ps.open') !== null);
 
       const instRaw = row.querySelector('input[id$=":instructor"]')?.value || '';
       const inst = cleanInstructorName(instRaw);
+      const examPeriod = row.querySelector('input[id$=":examPeriod"]')?.value.trim() || '';
       const secData = row.querySelector('input[id$=":section"]')?.value.trim() || '';
 
-      if (!code || !name) return;
+      if (!name) return;
 
       if (!parsedSubjects[code]) {
         parsedSubjects[code] = {
           code: code,
           name: name,
-          hours: hrsText ? parseInt(hrsText) : 3,
+          hours: hrsText ? parseInt(hrsText, 10) : 0,
+          examPeriod: examPeriod,
           rawRows: []
         };
-      } else if (hrsText) {
-        parsedSubjects[code].hours = parseInt(hrsText);
+      }
+      if (hrsText && !parsedSubjects[code].hours) {
+        parsedSubjects[code].hours = parseInt(hrsText, 10);
+      }
+      if (examPeriod && !parsedSubjects[code].examPeriod) {
+        parsedSubjects[code].examPeriod = examPeriod;
       }
 
       const meetings = [];
-      const segments = secData.split('@n');
-      segments.forEach(seg => {
-        const match = seg.match(/([\d\s]+)\s*@t\s*([^@]+?)\s*@r\s*(.*)/);
-        if (match) {
-          const daysNums = match[1].trim().split(/\s+/).filter(Boolean);
-          const timeRange = match[2].trim();
-          const room = match[3].trim() || 'غير محدد';
-          const timeParts = timeRange.split('-');
-          if (timeParts.length === 2) {
-            const startH = parseTimeStr(timeParts[0]);
-            const endH = parseTimeStr(timeParts[1]);
-            daysNums.forEach(dNum => {
-              if (DAYS[dNum] && startH > 0 && endH > 0) {
-                meetings.push({
-                  name: name,
-                  code: code,
-                  type: act,
-                  crn: crn,
-                  inst: inst,
-                  room: room,
-                  day: DAYS[dNum],
-                  dayNum: parseInt(dNum),
-                  start: startH,
-                  end: Math.max(startH + 1, endH),
-                  timeLabel: timeRange
-                });
-              }
-            });
+      if (secData && !/^[\s\-]*$/.test(secData)) {
+        const segments = secData.split('@n');
+        segments.forEach(seg => {
+          const match = seg.match(/([\d\s]+)\s*@t\s*([^@]+?)\s*@r\s*(.*)/);
+          if (match) {
+            const daysNums = match[1].trim().split(/\s+/).filter(Boolean);
+            const timeRange = match[2].trim();
+            const room = match[3].trim() || 'غير محدد';
+            const timeParts = timeRange.split('-');
+            if (timeParts.length === 2) {
+              const startH = parseTimeStr(timeParts[0]);
+              const endH = parseTimeStr(timeParts[1]);
+              daysNums.forEach(dNum => {
+                if (DAYS[dNum] && startH > 0 && endH > 0) {
+                  meetings.push({
+                    name: name,
+                    code: code,
+                    type: act,
+                    crn: crn,
+                    inst: inst,
+                    room: room,
+                    day: DAYS[dNum],
+                    dayNum: parseInt(dNum, 10),
+                    start: startH,
+                    end: Math.max(startH + 1, endH),
+                    timeLabel: timeRange,
+                    examPeriod: examPeriod
+                  });
+                }
+              });
+            }
           }
-        }
-      });
+        });
+      }
 
       parsedSubjects[code].rawRows.push({
-        act, crn, isOpen, meetings
+        act, crn, isOpen, inst, examPeriod, meetings
       });
     });
+
+    // تعيين قيمة افتراضية للساعات في حال لم تذكر
+    Object.values(parsedSubjects).forEach(s => {
+      if (!s.hours) s.hours = 3;
+    });
+
+    if (stName) {
+      document.getElementById('statsDisplay').innerText =
+        `الطالب: ${stName}${stMajor ? ' • التخصص: ' + stMajor : ''}`;
+    }
 
     rebuildSubjectOptions();
     renderOfferedChecklist();
@@ -641,7 +687,7 @@
     return 9000 + (anyDigit ? parseInt(anyDigit[1], 10) : 999);
   }
 
-  function renderOfferedChecklist(previouslyChecked = new Set()) {
+  function renderOfferedChecklist(previouslyChecked = new Set(), previousPins = {}) {
     const container = document.getElementById('offeredCoursesChecklist');
     container.innerHTML = '';
     const subjectsList = Object.values(parsedSubjects);
@@ -660,14 +706,27 @@
 
     subjectsList.forEach(subj => {
       const isChecked = previouslyChecked.has(subj.code);
-      const card = document.createElement('label');
+      const pinnedVal = previousPins[subj.code] || '';
+      const card = document.createElement('div');
       card.className = 'course-check-card' + (isChecked ? ' selected' : '');
+
+      const examBadge = subj.examPeriod ? ` • اختبار فترة ${subj.examPeriod}` : '';
+      const optionsHtml = subj.options.map(opt =>
+        `<option value="${opt.id}" ${pinnedVal === opt.id ? 'selected' : ''}>${opt.label}</option>`
+      ).join('');
+
       card.innerHTML = `
-        <input type="checkbox" value="${subj.code}" ${isChecked ? 'checked' : ''} onchange="updateSelectedHours(this)">
-        <div class="cc-info">
-          <span class="cc-title">${subj.name}</span>
-          <span class="cc-meta">${subj.code} • ${subj.hours} ساعات • (${subj.options.length} توليفة شعب)</span>
-        </div>
+        <label class="cc-top">
+          <input type="checkbox" value="${subj.code}" ${isChecked ? 'checked' : ''} onchange="updateSelectedHours(this)">
+          <div class="cc-info">
+            <span class="cc-title">${subj.name}</span>
+            <span class="cc-meta">${subj.code} • ${subj.hours} ساعات${examBadge} • (${subj.options.length} توليفة)</span>
+          </div>
+        </label>
+        <select class="pin-select" data-code="${subj.code}" style="display:${isChecked ? 'block' : 'none'};">
+          <option value="">✨ كل الشعب المتاحة (${subj.options.length})</option>
+          ${optionsHtml}
+        </select>
       `;
       container.appendChild(card);
     });
@@ -680,16 +739,22 @@
     const boxes = document.querySelectorAll('#offeredCoursesChecklist input[type="checkbox"]');
     boxes.forEach(cb => {
       cb.checked = state;
-      cb.closest('.course-check-card').classList.toggle('selected', state);
+      const card = cb.closest('.course-check-card');
+      card.classList.toggle('selected', state);
+      const sel = card.querySelector('.pin-select');
+      if (sel) sel.style.display = state ? 'block' : 'none';
     });
     updateSelectedHours();
   }
 
   function updateSelectedHours(checkboxEl) {
     if (checkboxEl) {
-      checkboxEl.closest('.course-check-card').classList.toggle('selected', checkboxEl.checked);
+      const card = checkboxEl.closest('.course-check-card');
+      card.classList.toggle('selected', checkboxEl.checked);
+      const sel = card.querySelector('.pin-select');
+      if (sel) sel.style.display = checkboxEl.checked ? 'block' : 'none';
     }
-    const checkedBoxes = document.querySelectorAll('#offeredCoursesChecklist input:checked');
+    const checkedBoxes = document.querySelectorAll('#offeredCoursesChecklist input[type="checkbox"]:checked');
     let totalHrs = 0;
     checkedBoxes.forEach(cb => {
       const subj = parsedSubjects[cb.value];
@@ -749,24 +814,48 @@
     };
   }
 
+  function getExamConflicts(selectedSubjects) {
+    const byPeriod = {};
+    selectedSubjects.forEach(s => {
+      if (s.examPeriod) {
+        if (!byPeriod[s.examPeriod]) byPeriod[s.examPeriod] = [];
+        byPeriod[s.examPeriod].push(s.name);
+      }
+    });
+    const messages = [];
+    Object.entries(byPeriod).forEach(([period, names]) => {
+      if (names.length > 1) {
+        messages.push(`فترة اختبار نهائي (${period}) مشتركة بين: ${names.join(' و ')}`);
+      }
+    });
+    return messages;
+  }
+
   function generateAllCombinations() {
     rebuildSubjectOptions();
 
-    const checkedBoxes = Array.from(document.querySelectorAll('#offeredCoursesChecklist input:checked'));
+    const checkedBoxes = Array.from(document.querySelectorAll('#offeredCoursesChecklist input[type="checkbox"]:checked'));
     if (checkedBoxes.length === 0) {
       alert('اختر مادة واحدة على الأقل لتوليد الجدول!');
       return;
     }
 
-    const selectedSubjects = checkedBoxes.map(cb => parsedSubjects[cb.value]);
-    const emptySubj = selectedSubjects.find(s => s.options.length === 0);
+    const selectedSubjects = checkedBoxes.map(cb => {
+      const subj = parsedSubjects[cb.value];
+      const pinVal = cb.closest('.course-check-card')?.querySelector('.pin-select')?.value || '';
+      const filteredOptions = pinVal ? subj.options.filter(o => o.id === pinVal) : subj.options;
+      return { ...subj, activeOptions: filteredOptions };
+    });
+
+    const emptySubj = selectedSubjects.find(s => s.activeOptions.length === 0);
     if (emptySubj) {
       alert(`المادة "${emptySubj.name}" لا تحتوي على شعب مفتوحة متوافقة حالياً. يمكنك تفعيل خيار "تضمين الشعب المغلقة" أو إلغاء تحديدها.`);
       return;
     }
 
-    const maxBreaks = parseInt(document.getElementById('maxBreaksFilter').value);
-    const minOffDays = parseInt(document.getElementById('minOffDaysFilter').value);
+    const examConflictMessages = getExamConflicts(selectedSubjects);
+    const maxBreaks = parseInt(document.getElementById('maxBreaksFilter').value, 10);
+    const minOffDays = parseInt(document.getElementById('minOffDaysFilter').value, 10);
     const timePref = document.getElementById('timePrefFilter').value;
 
     const totalHours = selectedSubjects.reduce((sum, s) => sum + s.hours, 0);
@@ -788,7 +877,7 @@
       }
 
       const subj = selectedSubjects[idx];
-      for (let opt of subj.options) {
+      for (let opt of subj.activeOptions) {
         if (!hasTimeOverlap(currentMeetings, opt.meetings)) {
           backtrack(
             idx + 1,
@@ -802,7 +891,7 @@
     backtrack(0, [], []);
 
     if (results.length === 0) {
-      alert('لم يتم العثور على أي جدول يطابق هذه الشروط بدون تعارض! جرب زيادة عدد ساعات البريك المسموحة أو تقليل أيام الأوف المطلوبة.');
+      alert('لم يتم العثور على أي جدول يطابق هذه الشروط بدون تعارض! جرب زيادة عدد ساعات البريك المسموحة أو تقليل أيام الأوف المطلوبة أو إلغاء تثبيت إحدى الشعب.');
       return;
     }
 
@@ -831,14 +920,16 @@
       isBest: idx === 0,
       crns: item.crns,
       meetings: item.meetings.map(m => ({ ...m })),
-      totalCredits: totalHours
+      totalCredits: totalHours,
+      examConflicts: examConflictMessages
     }));
 
     visibleCount = 10;
     schedulesList = allGeneratedPool.slice(0, visibleCount);
 
+    const studentPrefix = extractedStudentInfo.name ? `${extractedStudentInfo.name} • ` : '';
     document.getElementById('statsDisplay').innerText =
-      `تم توليد ${results.length} جدول متوافق • إجمالي الساعات المختارة: ${totalHours} ساعة`;
+      `${studentPrefix}تم توليد ${results.length} جدول متوافق • إجمالي الساعات المختارة: ${totalHours} ساعة`;
 
     renderColorPanel();
     renderAllSchedulesFeed();
@@ -884,7 +975,7 @@
       const courseName = cols[2]?.innerText.trim() || '';
       const activityType = cols[3]?.innerText.trim() || '';
       const crn = cols[4]?.innerText.trim() || '';
-      const hrsVal = parseInt(cols[5]?.innerText.trim()) || 0;
+      const hrsVal = parseInt(cols[5]?.innerText.trim(), 10) || 0;
       
       let rawInst = cols[12]?.innerText.trim() || '';
       if (!rawInst || /[0-9]{1,2}:[0-9]{2}/.test(rawInst)) {
@@ -967,7 +1058,8 @@
       isBest: true,
       crns: uniqueCrns,
       meetings: extracted,
-      totalCredits: totalCredits
+      totalCredits: totalCredits,
+      examConflicts: []
     }];
 
     document.getElementById('statsDisplay').innerText =
@@ -988,9 +1080,9 @@
     const inst = cleanInstructorName(document.getElementById('mInst').value);
     const room = document.getElementById('mRoom').value.trim() || 'غير محدد';
     const day = document.getElementById('mDay').value;
-    const start = parseInt(document.getElementById('mStart').value);
-    const end = parseInt(document.getElementById('mEnd').value);
-    const hrs = parseInt(document.getElementById('mHrs').value) || 0;
+    const start = parseInt(document.getElementById('mStart').value, 10);
+    const end = parseInt(document.getElementById('mEnd').value, 10);
+    const hrs = parseInt(document.getElementById('mHrs').value, 10) || 0;
 
     if (!name) { alert('أدخل اسم المادة أولاً!'); return; }
     if (end <= start) { alert('وقت النهاية يجب أن يكون بعد وقت البداية!'); return; }
@@ -1015,7 +1107,8 @@
         isBest: true,
         crns: [crn],
         meetings: [newMeeting],
-        totalCredits: hrs
+        totalCredits: hrs,
+        examConflicts: []
       });
     } else {
       schedulesList[0].meetings.push(newMeeting);
@@ -1108,6 +1201,7 @@
 
       const metrics = evaluateSchedule(sched.meetings, credits);
       const { conflictIndices, conflictMessages } = getScheduleConflicts(sched.meetings);
+      const examMsgs = sched.examConflicts || [];
 
       const block = document.createElement('div');
       block.className = 'schedule-block' + (sched.isBest ? ' best-schedule' : '');
@@ -1128,7 +1222,8 @@
             <button class="theme-btn btn-primary-action" onclick="downloadScheduleImage(${sIdx})">تحميل كصورة 📥</button>
           </div>
         </div>
-        ${conflictMessages.length > 0 ? `<div class="conflict-banner">⚠️ تنبيه تعارض: ${conflictMessages.join(' • ')}</div>` : ''}
+        ${conflictMessages.length > 0 ? `<div class="conflict-banner">⚠️ تنبيه تعارض محاضرات: ${conflictMessages.join(' • ')}</div>` : ''}
+        ${examMsgs.length > 0 ? `<div class="exam-conflict-banner">📝 تنبيه تعارض اختبارات نهائية: ${examMsgs.join(' • ')}</div>` : ''}
         <div class="scroll-hint">⬅️ اسحب يميناً ويساراً لرؤية باقي أوقات الجدول ➡️</div>
         <div class="schedule-wrapper">
           <div class="grid" id="grid-card-${sIdx}"></div>
