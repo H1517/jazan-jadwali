@@ -62,6 +62,8 @@
     .btn-primary-action { background: var(--btn-bg); color: #fff; border-color: var(--btn-bg); }
     .btn-primary-action:hover { background: var(--btn-hover); }
     .btn-success-action { background: var(--success-bg); color: #fff; border-color: var(--success-bg); }
+    .btn-danger-outline { border-color: var(--danger-bg); color: var(--danger-bg); }
+    .btn-danger-outline:hover { background: var(--danger-bg); color: #fff; }
     .btn-video-action { background: rgba(16, 185, 129, 0.15); color: var(--success-bg); border-color: var(--success-bg); }
     .btn-video-action:hover { background: var(--success-bg); color: #fff; }
 
@@ -203,6 +205,12 @@
       border-style: dashed !important;
       background-color: rgba(239, 68, 68, 0.22) !important;
     }
+    .del-manual-btn {
+      position: absolute; top: 4px; left: 4px; background: var(--danger-bg); color: #fff;
+      border: none; border-radius: 4px; width: 20px; height: 20px; font-size: 11px; font-weight: bold;
+      cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: 0.88;
+    }
+    .del-manual-btn:hover { opacity: 1; transform: scale(1.08); }
     .c-name { font-size: 12px; font-weight: bold; margin-bottom: 2px; }
     .c-type { 
       font-size: 10.5px; margin-bottom: 2px; font-weight: bold; opacity: 0.95;
@@ -468,18 +476,23 @@
     body.setAttribute('data-theme', body.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
   }
 
-  function parseTimeStr(timeStr) {
-    if (!timeStr) return 0;
-    const parts = timeStr.trim().split(/\s+/);
-    if (parts.length < 2) return 0;
-    const time = parts[0];
-    const ampm = parts[1];
-    
-    let [h, m] = time.split(':').map(Number);
-    if (ampm === 'م' && h !== 12) h += 12;
-    if (ampm === 'ص' && h === 12) h = 0;
-    
-    return h + (m > 30 ? 1 : 0); 
+  function parseTimeDetails(timeStr) {
+    if (!timeStr) return null;
+    const match = timeStr.trim().match(/(\d{1,2}):(\d{2})\s*([صم]|AM|PM)/i);
+    if (!match) return null;
+
+    let h = parseInt(match[1], 10);
+    const m = parseInt(match[2], 10);
+    const period = match[3].toUpperCase();
+
+    if ((period === 'م' || period === 'PM') && h !== 12) h += 12;
+    if ((period === 'ص' || period === 'AM') && h === 12) h = 0;
+
+    return {
+      hour24: h,
+      minute: m,
+      gridHour: h + (m > 30 ? 1 : 0)
+    };
   }
 
   function cleanInstructorName(rawInst) {
@@ -575,7 +588,7 @@
     const stMajor = doc.getElementById('majorName')?.textContent.trim() || '';
     extractedStudentInfo = { name: stName, major: stMajor };
 
-    // القراءة من الحاوية الأصلية #ocList أولاً لضمان عدم تكرار الصفوف المنسوخة في البطاقات أو الجدول
+    // القراءة من الحاوية الأصلية #ocList أولاً لضمان عدم تكرار الصفوف المنسوخة
     let rows = doc.querySelectorAll('#ocList .ocSRow');
     if (rows.length === 0) {
       rows = doc.querySelectorAll('.ocSRow');
@@ -634,37 +647,48 @@
             const room = match[3].trim() || 'غير محدد';
             const timeParts = timeRange.split('-');
             if (timeParts.length === 2) {
-              const startH = parseTimeStr(timeParts[0]);
-              const endH = parseTimeStr(timeParts[1]);
-              daysNums.forEach(dNum => {
-                if (DAYS[dNum] && startH > 0 && endH > 0) {
-                  meetings.push({
-                    name: name,
-                    code: code,
-                    type: act,
-                    crn: crn,
-                    inst: inst,
-                    room: room,
-                    day: DAYS[dNum],
-                    dayNum: parseInt(dNum, 10),
-                    start: startH,
-                    end: Math.max(startH + 1, endH),
-                    timeLabel: timeRange,
-                    examPeriod: examPeriod
-                  });
-                }
-              });
+              const startDet = parseTimeDetails(timeParts[0]);
+              const endDet = parseTimeDetails(timeParts[1]);
+              if (startDet && endDet && startDet.gridHour > 0 && endDet.gridHour > 0) {
+                daysNums.forEach(dNum => {
+                  if (DAYS[dNum]) {
+                    meetings.push({
+                      name: name,
+                      code: code,
+                      type: act,
+                      crn: crn,
+                      inst: inst,
+                      room: room,
+                      day: DAYS[dNum],
+                      dayNum: parseInt(dNum, 10),
+                      start: startDet.gridHour,
+                      end: Math.max(startDet.gridHour + 1, endDet.gridHour),
+                      exactStart: { h: startDet.hour24, m: startDet.minute },
+                      exactEnd: { h: endDet.hour24, m: endDet.minute },
+                      timeLabel: timeRange,
+                      examPeriod: examPeriod
+                    });
+                  }
+                });
+              }
             }
           }
         });
       }
 
-      parsedSubjects[code].rawRows.push({
-        act, crn, isOpen, inst, examPeriod, meetings
-      });
+      // تجميع الصفوف التي تحمل نفس رقم الشعبة والنشاط إذا انقسمت الشعبة على صفين
+      const existingRow = parsedSubjects[code].rawRows.find(r => r.crn === crn && r.act === act);
+      if (existingRow) {
+        existingRow.isOpen = existingRow.isOpen && isOpen;
+        if (!existingRow.inst && inst) existingRow.inst = inst;
+        existingRow.meetings.push(...meetings);
+      } else {
+        parsedSubjects[code].rawRows.push({
+          act, crn, isOpen, inst, examPeriod, meetings
+        });
+      }
     });
 
-    // تعيين قيمة افتراضية للساعات في حال لم تذكر
     Object.values(parsedSubjects).forEach(s => {
       if (!s.hours) s.hours = 3;
     });
@@ -853,6 +877,9 @@
       return;
     }
 
+    // ترتيب المواد الأقل خيارات أولاً لتسريع تقليم التعارضات (MRV Heuristic)
+    const searchOrderSubjects = [...selectedSubjects].sort((a, b) => a.activeOptions.length - b.activeOptions.length);
+
     const examConflictMessages = getExamConflicts(selectedSubjects);
     const maxBreaks = parseInt(document.getElementById('maxBreaksFilter').value, 10);
     const minOffDays = parseInt(document.getElementById('minOffDaysFilter').value, 10);
@@ -860,11 +887,15 @@
 
     const totalHours = selectedSubjects.reduce((sum, s) => sum + s.hours, 0);
     const results = [];
-    const MAX_RESULTS = 500;
+    const MAX_DISPLAY_RESULTS = 500;
+    const MAX_SEARCH_STEPS = 300000;
+    let searchSteps = 0;
 
     function backtrack(idx, currentMeetings, currentCrns) {
-      if (results.length >= MAX_RESULTS) return;
-      if (idx === selectedSubjects.length) {
+      if (searchSteps >= MAX_SEARCH_STEPS) return;
+      searchSteps++;
+
+      if (idx === searchOrderSubjects.length) {
         const metrics = evaluateSchedule(currentMeetings, totalHours);
         if (metrics.breakHours <= maxBreaks && metrics.offDays >= minOffDays) {
           results.push({
@@ -876,8 +907,9 @@
         return;
       }
 
-      const subj = selectedSubjects[idx];
+      const subj = searchOrderSubjects[idx];
       for (let opt of subj.activeOptions) {
+        if (searchSteps >= MAX_SEARCH_STEPS) break;
         if (!hasTimeOverlap(currentMeetings, opt.meetings)) {
           backtrack(
             idx + 1,
@@ -895,6 +927,7 @@
       return;
     }
 
+    // ترتيب جميع النتائج المكتشفة أولاً ثم أخذ أفضل 500 جدول
     results.sort((a, b) => {
       if (timePref === 'early') {
         if (a.metrics.maxEnd !== b.metrics.maxEnd) return a.metrics.maxEnd - b.metrics.maxEnd;
@@ -907,6 +940,8 @@
       return b.metrics.offDays - a.metrics.offDays;
     });
 
+    const topResults = results.slice(0, MAX_DISPLAY_RESULTS);
+
     courseColors = {};
     courseCreditsMap = {};
     selectedSubjects.forEach((s, idx) => {
@@ -914,9 +949,9 @@
       courseCreditsMap[s.name] = s.hours;
     });
 
-    allGeneratedPool = results.map((item, idx) => ({
+    allGeneratedPool = topResults.map((item, idx) => ({
       id: `gen-${idx}`,
-      badgeText: idx === 0 ? 'جدول #1 • الأفضل ترتيباً 🏆' : `جدول #${idx + 1} من ${results.length}`,
+      badgeText: idx === 0 ? 'جدول #1 • الأفضل ترتيباً 🏆' : `جدول #${idx + 1} من ${topResults.length}`,
       isBest: idx === 0,
       crns: item.crns,
       meetings: item.meetings.map(m => ({ ...m })),
@@ -928,8 +963,12 @@
     schedulesList = allGeneratedPool.slice(0, visibleCount);
 
     const studentPrefix = extractedStudentInfo.name ? `${extractedStudentInfo.name} • ` : '';
+    const countLabel = results.length > MAX_DISPLAY_RESULTS
+      ? `تم العثور على أكثر من ${MAX_DISPLAY_RESULTS} جدول (عرض أفضل ${MAX_DISPLAY_RESULTS})`
+      : `تم توليد ${results.length} جدول متوافق`;
+
     document.getElementById('statsDisplay').innerText =
-      `${studentPrefix}تم توليد ${results.length} جدول متوافق • إجمالي الساعات المختارة: ${totalHours} ساعة`;
+      `${studentPrefix}${countLabel} • إجمالي الساعات المختارة: ${totalHours} ساعة`;
 
     renderColorPanel();
     renderAllSchedulesFeed();
@@ -1017,19 +1056,26 @@
             if (currentTimeText) {
               const timeParts = currentTimeText.split('-');
               if (timeParts.length === 2) {
-                const startH = parseTimeStr(timeParts[0]);
-                const endH = parseTimeStr(timeParts[1]);
+                const startDet = parseTimeDetails(timeParts[0]);
+                const endDet = parseTimeDetails(timeParts[1]);
 
-                if (startH > 0 && endH > 0) {
+                if (startDet && endDet && startDet.gridHour > 0 && endDet.gridHour > 0) {
                   const dayNumbers = currentDaysText.match(/\d+/g);
                   if (dayNumbers) {
                     dayNumbers.forEach(dayNum => {
                       const dayName = DAYS[dayNum];
                       if (dayName) {
                         extracted.push({
-                          name: courseName, type: activityType, crn: crn,
-                          inst: instructor, room: currentRoomText, day: dayName,
-                          start: startH, end: Math.max(startH + 1, endH),
+                          name: courseName,
+                          type: activityType,
+                          crn: crn,
+                          inst: instructor,
+                          room: currentRoomText,
+                          day: dayName,
+                          start: startDet.gridHour,
+                          end: Math.max(startDet.gridHour + 1, endDet.gridHour),
+                          exactStart: { h: startDet.hour24, m: startDet.minute },
+                          exactEnd: { h: endDet.hour24, m: endDet.minute },
                           timeLabel: currentTimeText.trim()
                         });
                       }
@@ -1071,7 +1117,7 @@
   }
 
   // ==========================================
-  // 4. الإضافة اليدوية وكشف التعارضات
+  // 4. الإضافة اليدوية وحذفها وكشف التعارضات
   // ==========================================
   function addManualCourse() {
     const name = document.getElementById('mName').value.trim();
@@ -1095,8 +1141,13 @@
     }
 
     const formatHourLabel = (h) => h === 12 ? '12:00 م' : (h > 12 ? `${h - 12}:00 م` : `${h}:00 ص`);
+    const manualId = `man-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
     const newMeeting = {
+      manualId,
       name, type, crn, inst, room, day, start, end,
+      exactStart: { h: start, m: 0 },
+      exactEnd: { h: end, m: 0 },
       timeLabel: `${formatHourLabel(start)} - ${formatHourLabel(end)}`
     };
 
@@ -1114,6 +1165,31 @@
       schedulesList[0].meetings.push(newMeeting);
       if (!schedulesList[0].crns.includes(crn)) schedulesList[0].crns.push(crn);
     }
+
+    renderColorPanel();
+    renderAllSchedulesFeed();
+  }
+
+  function removeManualMeeting(manualId) {
+    schedulesList.forEach(sched => {
+      const removed = sched.meetings.find(m => m.manualId === manualId);
+      sched.meetings = sched.meetings.filter(m => m.manualId !== manualId);
+      if (removed && !sched.meetings.some(m => m.crn === removed.crn)) {
+        sched.crns = sched.crns.filter(c => c !== removed.crn);
+      }
+    });
+
+    schedulesList = schedulesList.filter(sched => sched.meetings.length > 0 || sched.id !== 'manual-0');
+
+    // تنظيف الألوان للمواد التي لم تعد موجودة في أي جدول
+    const activeCourseNames = new Set();
+    schedulesList.forEach(s => s.meetings.forEach(m => activeCourseNames.add(m.name)));
+    Object.keys(courseColors).forEach(name => {
+      if (!activeCourseNames.has(name)) {
+        delete courseColors[name];
+        delete courseCreditsMap[name];
+      }
+    });
 
     renderColorPanel();
     renderAllSchedulesFeed();
@@ -1276,8 +1352,24 @@
         const matches = dayCourses.filter(c => c.start === currentHour);
         
         if (matches.length > 0) {
-          let maxEnd = Math.max(...matches.map(m => m.end));
-          let span = maxEnd - currentHour;
+          let clusterEnd = Math.max(...matches.map(m => m.end));
+
+          // دمج أي محاضرات متداخلة جزئياً تبدأ قبل نهاية الخلية الممتدة
+          let expanded = true;
+          while (expanded) {
+            expanded = false;
+            for (const c of dayCourses) {
+              if (!matches.includes(c) && c.start >= currentHour && c.start < clusterEnd) {
+                matches.push(c);
+                if (c.end > clusterEnd) {
+                  clusterEnd = c.end;
+                }
+                expanded = true;
+              }
+            }
+          }
+
+          let span = clusterEnd - currentHour;
           if (currentHour + span > dynamicEnd) span = dynamicEnd - currentHour;
 
           const cardCell = document.createElement('div');
@@ -1294,6 +1386,7 @@
             card.style.backgroundColor = `${color}33`;
             card.style.color = 'var(--text-main)';
             card.innerHTML = `
+              ${match.manualId ? `<button class="del-manual-btn" title="حذف المادة اليدوية" onclick="removeManualMeeting('${match.manualId}')">✖</button>` : ''}
               <div class="c-name" style="color:${color}; filter: brightness(1.2);">${match.name}</div>
               <div class="c-type">${match.type}${match.crn ? ` • شعبة: <bdi dir="ltr">${match.crn}</bdi>` : ''}</div>
               <div class="c-room">${match.room}</div>
@@ -1341,7 +1434,11 @@
       scale: 2, 
       backgroundColor: currentBg,
       width: captureGrid.scrollWidth,
-      height: captureGrid.scrollHeight
+      height: captureGrid.scrollHeight,
+      windowWidth: captureGrid.scrollWidth + 40,
+      windowHeight: captureGrid.scrollHeight + 40,
+      scrollX: 0,
+      scrollY: 0
     }).then(canvas => {
       const link = document.createElement('a');
       link.download = `جدولي_الجامعي_${sIdx + 1}.png`;
@@ -1365,8 +1462,8 @@
     const baseSunday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToSunday);
 
     const pad = (n) => String(n).padStart(2, '0');
-    const formatICSDate = (dateObj, hour) => {
-      return `${dateObj.getFullYear()}${pad(dateObj.getMonth() + 1)}${pad(dateObj.getDate())}T${pad(hour)}0000`;
+    const formatICSDate = (dateObj, hour, minute = 0) => {
+      return `${dateObj.getFullYear()}${pad(dateObj.getMonth() + 1)}${pad(dateObj.getDate())}T${pad(hour)}${pad(minute)}00`;
     };
 
     let icsLines = [
@@ -1379,8 +1476,14 @@
     sched.meetings.forEach((c, i) => {
       const eventDate = new Date(baseSunday);
       eventDate.setDate(baseSunday.getDate() + (dayOffsets[c.day] || 0));
-      const dtStart = formatICSDate(eventDate, c.start);
-      const dtEnd = formatICSDate(eventDate, c.end);
+
+      const startH = c.exactStart ? c.exactStart.h : c.start;
+      const startM = c.exactStart ? c.exactStart.m : 0;
+      const endH = c.exactEnd ? c.exactEnd.h : c.end;
+      const endM = c.exactEnd ? c.exactEnd.m : 0;
+
+      const dtStart = formatICSDate(eventDate, startH, startM);
+      const dtEnd = formatICSDate(eventDate, endH, endM);
       const byDay = icsDays[c.day] || 'SU';
 
       icsLines.push(
