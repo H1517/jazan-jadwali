@@ -481,62 +481,43 @@
   // ==========================================
   // 1. تحليل كود صفحة "المقررات المطروحة وفق الخطة"
   // ==========================================
+  function hasTimeOverlap(meetingsA, meetingsB) {
+    for (let a of meetingsA) {
+      for (let b of meetingsB) {
+        if (a.day === b.day) {
+          if (a.start < b.end && b.start < a.end) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   function rebuildSubjectOptions() {
     const includeClosed = document.getElementById('includeClosedChk').checked;
 
     Object.values(parsedSubjects).forEach(subj => {
-      const hasTheory = subj.rawRows.some(r => r.act.includes('نظري'));
-      const hasLab = subj.rawRows.some(r => !r.act.includes('نظري'));
+      const theories = subj.rawRows.filter(r => r.act.includes('نظري') && (includeClosed || r.isOpen));
+      const labs = subj.rawRows.filter(r => !r.act.includes('نظري') && (includeClosed || r.isOpen));
       subj.options = [];
 
-      if (hasTheory && hasLab) {
-        // تجميع كل شعبة نظرية مع الشعب العملية التابعة لها مباشرة في جدول الجامعة
-        const groups = [];
-        let currentTheory = null;
+      const hasTheoryInPlan = subj.rawRows.some(r => r.act.includes('نظري'));
+      const hasLabInPlan = subj.rawRows.some(r => !r.act.includes('نظري'));
 
-        subj.rawRows.forEach(row => {
-          if (row.act.includes('نظري')) {
-            currentTheory = { theory: row, labs: [] };
-            groups.push(currentTheory);
-          } else if (currentTheory) {
-            currentTheory.labs.push(row);
-          }
-        });
-
-        groups.forEach(g => {
-          if (!includeClosed && !g.theory.isOpen) return;
-          if (g.labs.length > 0) {
-            g.labs.forEach(lab => {
-              if (!includeClosed && !lab.isOpen) return;
-              subj.options.push({
-                crns: [g.theory.crn, lab.crn],
-                meetings: [...g.theory.meetings, ...lab.meetings]
-              });
-            });
-          } else {
-            subj.options.push({
-              crns: [g.theory.crn],
-              meetings: [...g.theory.meetings]
-            });
-          }
-        });
-
-        // خطة بديلة في حال لم تكن مرتبة بالتسلسل التقليدي
-        if (subj.options.length === 0) {
-          const theories = subj.rawRows.filter(r => r.act.includes('نظري') && (includeClosed || r.isOpen));
-          const labs = subj.rawRows.filter(r => !r.act.includes('نظري') && (includeClosed || r.isOpen));
-          theories.forEach(t => {
-            labs.forEach(l => {
+      if (hasTheoryInPlan && hasLabInPlan) {
+        // ربط كل شعبة نظرية متاحة مع كل شعبة عملية متاحة (غير متعارضة معها) لنفس المادة
+        theories.forEach(t => {
+          labs.forEach(l => {
+            if (!hasTimeOverlap(t.meetings, l.meetings)) {
               subj.options.push({
                 crns: [t.crn, l.crn],
                 meetings: [...t.meetings, ...l.meetings]
               });
-            });
+            }
           });
-        }
+        });
       } else {
-        subj.rawRows.forEach(r => {
-          if (!includeClosed && !r.isOpen) return;
+        const singleRows = subj.rawRows.filter(r => includeClosed || r.isOpen);
+        singleRows.forEach(r => {
           subj.options.push({
             crns: [r.crn],
             meetings: [...r.meetings]
@@ -675,7 +656,7 @@
         <input type="checkbox" value="${subj.code}" ${isChecked ? 'checked' : ''} onchange="updateSelectedHours(this)">
         <div class="cc-info">
           <span class="cc-title">${subj.name}</span>
-          <span class="cc-meta">${subj.code} • ${subj.hours} ساعات • (${subj.options.length} خيارات متاحة)</span>
+          <span class="cc-meta">${subj.code} • ${subj.hours} ساعات • (${subj.options.length} توليفة شعب)</span>
         </div>
       `;
       container.appendChild(card);
@@ -710,17 +691,6 @@
   // ==========================================
   // 2. خوارزمية توليد جميع الجداول بدون تعارض وترتيبها رأسياً
   // ==========================================
-  function hasTimeOverlap(meetingsA, meetingsB) {
-    for (let a of meetingsA) {
-      for (let b of meetingsB) {
-        if (a.day === b.day) {
-          if (a.start < b.end && b.start < a.end) return true;
-        }
-      }
-    }
-    return false;
-  }
-
   function evaluateSchedule(meetings, totalHours) {
     const activeDays = new Set();
     const dayBlocks = {};
@@ -746,7 +716,7 @@
         const gap = nextStart - prevEnd;
 
         if (gap > 0) {
-          // استثناء الساعة من 12:00 م (12) إلى 1:00 م (13) من حساب البريك
+          // استثناء الساعة من 12:00 م (12) إلى 1:00 م (13) من حساب البريك (ساعة الصلاة/الراحة الجامعية)
           const noonOverlap = Math.max(0, Math.min(nextStart, 13) - Math.max(prevEnd, 12));
           const effectiveGap = gap - noonOverlap;
           if (effectiveGap > 0) {
@@ -781,7 +751,7 @@
     const selectedSubjects = checkedBoxes.map(cb => parsedSubjects[cb.value]);
     const emptySubj = selectedSubjects.find(s => s.options.length === 0);
     if (emptySubj) {
-      alert(`المادة "${emptySubj.name}" لا تحتوي على شعب مفتوحة حالياً. يمكنك تفعيل خيار "تضمين الشعب المغلقة" أو إلغاء تحديدها.`);
+      alert(`المادة "${emptySubj.name}" لا تحتوي على شعب مفتوحة متوافقة حالياً. يمكنك تفعيل خيار "تضمين الشعب المغلقة" أو إلغاء تحديدها.`);
       return;
     }
 
@@ -791,7 +761,7 @@
 
     const totalHours = selectedSubjects.reduce((sum, s) => sum + s.hours, 0);
     const results = [];
-    const MAX_RESULTS = 300;
+    const MAX_RESULTS = 500;
 
     function backtrack(idx, currentMeetings, currentCrns) {
       if (results.length >= MAX_RESULTS) return;
