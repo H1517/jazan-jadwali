@@ -524,38 +524,90 @@
     Object.values(parsedSubjects).forEach(subj => {
       subj.options = [];
 
-      const validRows = subj.rawRows.filter(r => includeClosed || r.isOpen);
-      const theories = validRows.filter(r => r.act.includes('نظري'));
-      const labs = validRows.filter(r => !r.act.includes('نظري'));
+      const courseHasTheory = subj.rawRows.some(r => r.act.includes('نظري'));
+      const courseHasLabs = subj.rawRows.some(r => !r.act.includes('نظري'));
 
-      if (theories.length > 0 && labs.length > 0) {
-        // ربط كل شعبة نظري بكل شعبة عملي غير متعارضة معها
-        for (const th of theories) {
-          for (const lb of labs) {
-            if (!hasTimeOverlap(th.meetings, lb.meetings)) {
-              const instLabel = th.inst || lb.inst || 'غير محدد';
-              subj.options.push({
-                id: `${th.crn}+${lb.crn}`,
-                label: `نظري ${th.crn} + عملي ${lb.crn} (${instLabel})`,
-                crns: [th.crn, lb.crn],
-                meetings: [...th.meetings, ...lb.meetings],
-                examPeriod: th.examPeriod || lb.examPeriod || ''
-              });
+      // تجميع كل شعبة نظري مع شعب العملي التابعة لها مباشرة حسب ترتيبها في الصفحة
+      const groups = [];
+      const standaloneLabs = [];
+      let currentGroup = null;
+
+      subj.rawRows.forEach(row => {
+        const isTheory = row.act.includes('نظري');
+        if (isTheory) {
+          currentGroup = { theory: row, labs: [] };
+          groups.push(currentGroup);
+        } else {
+          if (currentGroup) {
+            currentGroup.labs.push(row);
+          } else {
+            standaloneLabs.push(row);
+          }
+        }
+      });
+
+      if (courseHasTheory && courseHasLabs) {
+        for (const grp of groups) {
+          const th = grp.theory;
+          if (!includeClosed && !th.isOpen) continue;
+
+          if (grp.labs.length > 0) {
+            // ربط النظري حصرياً بشعبة أو شعبتي العملي التابعة له مباشرة
+            for (const lb of grp.labs) {
+              if ((includeClosed || lb.isOpen) && !hasTimeOverlap(th.meetings, lb.meetings)) {
+                let instLabel = th.inst || lb.inst || 'غير محدد';
+                if (th.inst && lb.inst && th.inst !== lb.inst) {
+                  instLabel = `${th.inst} / عملي: ${lb.inst}`;
+                }
+                subj.options.push({
+                  id: `${th.crn}+${lb.crn}`,
+                  label: `نظري ${th.crn} + عملي ${lb.crn} (${instLabel})`,
+                  crns: [th.crn, lb.crn],
+                  meetings: [...th.meetings, ...lb.meetings],
+                  examPeriod: th.examPeriod || lb.examPeriod || ''
+                });
+              }
             }
+          } else {
+            // حالة استثنائية: شعبة نظري لا يتبعها عملي في نفس المادة
+            const instLabel = th.inst || 'غير محدد';
+            subj.options.push({
+              id: `${th.crn}`,
+              label: `نظري ${th.crn} (${instLabel})`,
+              crns: [th.crn],
+              meetings: [...th.meetings],
+              examPeriod: th.examPeriod || ''
+            });
+          }
+        }
+      } else if (courseHasTheory) {
+        // مادة نظري فقط
+        for (const grp of groups) {
+          const th = grp.theory;
+          if (includeClosed || th.isOpen) {
+            const instLabel = th.inst || 'غير محدد';
+            subj.options.push({
+              id: `${th.crn}`,
+              label: `شعبة ${th.crn} (${instLabel})`,
+              crns: [th.crn],
+              meetings: [...th.meetings],
+              examPeriod: th.examPeriod || ''
+            });
           }
         }
       } else {
-        // مادة نظري فقط أو عملي فقط
-        const singleList = theories.length > 0 ? theories : labs;
-        for (const item of singleList) {
-          const instLabel = item.inst || 'غير محدد';
-          subj.options.push({
-            id: `${item.crn}`,
-            label: `شعبة ${item.crn} (${instLabel})`,
-            crns: [item.crn],
-            meetings: [...item.meetings],
-            examPeriod: item.examPeriod || ''
-          });
+        // مادة عملي فقط
+        for (const lb of standaloneLabs) {
+          if (includeClosed || lb.isOpen) {
+            const instLabel = lb.inst || 'غير محدد';
+            subj.options.push({
+              id: `${lb.crn}`,
+              label: `شعبة ${lb.crn} (${instLabel})`,
+              crns: [lb.crn],
+              meetings: [...lb.meetings],
+              examPeriod: lb.examPeriod || ''
+            });
+          }
         }
       }
     });
@@ -1181,7 +1233,6 @@
 
     schedulesList = schedulesList.filter(sched => sched.meetings.length > 0 || sched.id !== 'manual-0');
 
-    // تنظيف الألوان للمواد التي لم تعد موجودة في أي جدول
     const activeCourseNames = new Set();
     schedulesList.forEach(s => s.meetings.forEach(m => activeCourseNames.add(m.name)));
     Object.keys(courseColors).forEach(name => {
