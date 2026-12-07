@@ -496,32 +496,42 @@
     const includeClosed = document.getElementById('includeClosedChk').checked;
 
     Object.values(parsedSubjects).forEach(subj => {
-      const theories = subj.rawRows.filter(r => r.act.includes('نظري') && (includeClosed || r.isOpen));
-      const labs = subj.rawRows.filter(r => !r.act.includes('نظري') && (includeClosed || r.isOpen));
       subj.options = [];
+      let pendingTheory = null;
 
-      const hasTheoryInPlan = subj.rawRows.some(r => r.act.includes('نظري'));
-      const hasLabInPlan = subj.rawRows.some(r => !r.act.includes('نظري'));
+      subj.rawRows.forEach(row => {
+        const isTheory = row.act.includes('نظري');
 
-      if (hasTheoryInPlan && hasLabInPlan) {
-        // ربط كل شعبة نظرية متاحة مع كل شعبة عملية متاحة (غير متعارضة معها) لنفس المادة
-        theories.forEach(t => {
-          labs.forEach(l => {
-            if (!hasTimeOverlap(t.meetings, l.meetings)) {
+        if (isTheory) {
+          if (pendingTheory && (includeClosed || pendingTheory.isOpen)) {
+            subj.options.push({
+              crns: [pendingTheory.crn],
+              meetings: [...pendingTheory.meetings]
+            });
+          }
+          pendingTheory = row;
+        } else {
+          if (pendingTheory) {
+            if ((includeClosed || (pendingTheory.isOpen && row.isOpen)) && !hasTimeOverlap(pendingTheory.meetings, row.meetings)) {
               subj.options.push({
-                crns: [t.crn, l.crn],
-                meetings: [...t.meetings, ...l.meetings]
+                crns: [pendingTheory.crn, row.crn],
+                meetings: [...pendingTheory.meetings, ...row.meetings]
               });
             }
-          });
-        });
-      } else {
-        const singleRows = subj.rawRows.filter(r => includeClosed || r.isOpen);
-        singleRows.forEach(r => {
-          subj.options.push({
-            crns: [r.crn],
-            meetings: [...r.meetings]
-          });
+            pendingTheory = null;
+          } else if (includeClosed || row.isOpen) {
+            subj.options.push({
+              crns: [row.crn],
+              meetings: [...row.meetings]
+            });
+          }
+        }
+      });
+
+      if (pendingTheory && (includeClosed || pendingTheory.isOpen)) {
+        subj.options.push({
+          crns: [pendingTheory.crn],
+          meetings: [...pendingTheory.meetings]
         });
       }
     });
