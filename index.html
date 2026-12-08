@@ -340,7 +340,7 @@
   <!-- القسم الثاني: عرض الجدول المسجل مسبقاً -->
   <div id="registeredSection" class="panel-box" style="display:none;">
     <h3>الصق كود HTML لصفحة "المقررات المسجلة"</h3>
-    <textarea id="rawInput" placeholder="الصق هنا كود جدول المقررات المسجلة من البانر..."></textarea>
+    <textarea id="rawInput" placeholder="الصق هنا كود صفحة المقررات المسجلة من بوابة جامعة جازان..."></textarea>
     <button class="primary-btn" onclick="processRegisteredData()">توليد الجدول الآن</button>
   </div>
 
@@ -552,7 +552,6 @@
           if (!includeClosed && !th.isOpen) continue;
 
           if (grp.labs.length > 0) {
-            // ربط النظري حصرياً بشعبة أو شعبتي العملي التابعة له مباشرة
             for (const lb of grp.labs) {
               if ((includeClosed || lb.isOpen) && !hasTimeOverlap(th.meetings, lb.meetings)) {
                 let instLabel = th.inst || lb.inst || 'غير محدد';
@@ -569,7 +568,6 @@
               }
             }
           } else {
-            // حالة استثنائية: شعبة نظري لا يتبعها عملي في نفس المادة
             const instLabel = th.inst || 'غير محدد';
             subj.options.push({
               id: `${th.crn}`,
@@ -581,7 +579,6 @@
           }
         }
       } else if (courseHasTheory) {
-        // مادة نظري فقط
         for (const grp of groups) {
           const th = grp.theory;
           if (includeClosed || th.isOpen) {
@@ -596,7 +593,6 @@
           }
         }
       } else {
-        // مادة عملي فقط
         for (const lb of standaloneLabs) {
           if (includeClosed || lb.isOpen) {
             const instLabel = lb.inst || 'غير محدد';
@@ -635,12 +631,10 @@
     const parser = new DOMParser();
     const doc = parser.parseFromString(raw, 'text/html');
 
-    // استخراج بيانات الطالب إن وجدت
     const stName = doc.getElementById('studNameText')?.textContent.trim() || '';
     const stMajor = doc.getElementById('majorName')?.textContent.trim() || '';
     extractedStudentInfo = { name: stName, major: stMajor };
 
-    // القراءة من الحاوية الأصلية #ocList أولاً لضمان عدم تكرار الصفوف المنسوخة
     let rows = doc.querySelectorAll('#ocList .ocSRow');
     if (rows.length === 0) {
       rows = doc.querySelectorAll('.ocSRow');
@@ -728,7 +722,6 @@
         });
       }
 
-      // تجميع الصفوف التي تحمل نفس رقم الشعبة والنشاط إذا انقسمت الشعبة على صفين
       const existingRow = parsedSubjects[code].rawRows.find(r => r.crn === crn && r.act === act);
       if (existingRow) {
         existingRow.isOpen = existingRow.isOpen && isOpen;
@@ -929,7 +922,6 @@
       return;
     }
 
-    // ترتيب المواد الأقل خيارات أولاً لتسريع تقليم التعارضات (MRV Heuristic)
     const searchOrderSubjects = [...selectedSubjects].sort((a, b) => a.activeOptions.length - b.activeOptions.length);
 
     const examConflictMessages = getExamConflicts(selectedSubjects);
@@ -979,7 +971,6 @@
       return;
     }
 
-    // ترتيب جميع النتائج المكتشفة أولاً ثم أخذ أفضل 500 جدول
     results.sort((a, b) => {
       if (timePref === 'early') {
         if (a.metrics.maxEnd !== b.metrics.maxEnd) return a.metrics.maxEnd - b.metrics.maxEnd;
@@ -1045,7 +1036,7 @@
   }
 
   // ==========================================
-  // 3. تحليل كود "المقررات المسجلة"
+  // 3. تحليل كود "المقررات المسجلة" (البوابة الحديثة + البانر القديم)
   // ==========================================
   function processRegisteredData() {
     const raw = document.getElementById('rawInput').value;
@@ -1056,98 +1047,200 @@
     courseCreditsMap = {};
 
     const parser = new DOMParser();
-    const doc = parser.parseFromString(`<table>${raw}</table>`, 'text/html');
-    const rows = doc.querySelectorAll('tbody tr[class^="ROW"]');
+    const doc = parser.parseFromString(raw, 'text/html');
 
-    rows.forEach(row => {
-      const cols = Array.from(row.children).filter(el => el.tagName === 'TD');
-      if (cols.length < 12) return;
+    // استخراج بيانات الطالب إن وجدت
+    const stName = doc.getElementById('studNameText')?.textContent.trim() || '';
+    const stMajor = doc.getElementById('majorName')?.textContent.trim() || '';
+    if (stName) {
+      extractedStudentInfo = { name: stName, major: stMajor };
+    }
 
-      const courseName = cols[2]?.innerText.trim() || '';
-      const activityType = cols[3]?.innerText.trim() || '';
-      const crn = cols[4]?.innerText.trim() || '';
-      const hrsVal = parseInt(cols[5]?.innerText.trim(), 10) || 0;
-      
-      let rawInst = cols[12]?.innerText.trim() || '';
-      if (!rawInst || /[0-9]{1,2}:[0-9]{2}/.test(rawInst)) {
-        rawInst = '';
-        for (let cIdx = 11; cIdx < cols.length; cIdx++) {
-          const txt = cols[cIdx]?.innerText.trim() || '';
-          if (txt && !/[0-9]{1,2}:[0-9]{2}/.test(txt) && !/^\d+$/.test(txt) && !txt.includes('مؤكد') && !txt.includes('مسجل')) {
-            rawInst = txt;
-            break;
+    // أولاً: البنية الحديثة لبوابة جامعة جازان (.tcList .tcCrs)
+    const courseArticles = doc.querySelectorAll('.tcList .tcCrs');
+
+    if (courseArticles.length > 0) {
+      courseArticles.forEach(article => {
+        const courseName = article.querySelector('.tcTitle .nm')?.textContent.trim() || '';
+        const courseCode = article.querySelector('.tcCode')?.textContent.trim() || '';
+        if (!courseName) return;
+
+        let hrsVal = 0;
+        article.querySelectorAll('.tcMeta .tcChip').forEach(chip => {
+          if (chip.querySelector('.raChipL')) {
+            const parsedH = parseInt(chip.querySelector('b')?.textContent.trim(), 10);
+            if (!isNaN(parsedH)) hrsVal = parsedH;
           }
+        });
+
+        if (!courseColors[courseName]) {
+          courseColors[courseName] = PALETTE[Object.keys(courseColors).length % PALETTE.length];
         }
-      }
-      const instructor = cleanInstructorName(rawInst);
-      
-      if (!courseColors[courseName]) {
-        const colorIndex = Object.keys(courseColors).length % PALETTE.length;
-        courseColors[courseName] = PALETTE[colorIndex];
-      }
-      if (hrsVal > 0) courseCreditsMap[courseName] = hrsVal;
+        if (hrsVal > 0) courseCreditsMap[courseName] = hrsVal;
 
-      const timeOuterTd = cols[10];
-      if (!timeOuterTd) return;
-      
-      const timeRows = timeOuterTd.querySelectorAll('tr.dtr');
-      timeRows.forEach(tRow => {
-        const tCols = tRow.querySelectorAll('td');
-        if (tCols.length >= 3) {
-          const rawDaysLines = tCols[0].innerText.trim().split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-          const timeLines = tCols[1].innerText.trim().split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-          const roomLines = tCols[2].innerText.trim().split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+        const secRows = article.querySelectorAll('table.tcSec tbody tr');
+        secRows.forEach(tr => {
+          // تجاهل المقررات/الشعب المنسحبة إن وجدت
+          if (tr.querySelector('.scWdr')) return;
 
-          const maxLines = Math.max(rawDaysLines.length, timeLines.length);
+          const activityType = tr.querySelector('td.c-type .tcType')?.textContent.trim() || 'نظري';
 
-          for (let i = 0; i < maxLines; i++) {
-            const currentDaysText = rawDaysLines[i] || rawDaysLines[0]; 
-            const currentTimeText = timeLines[i] || timeLines[0];
-            const currentRoomText = roomLines[i] || roomLines[0] || 'قاعة غير محددة';
+          const secTd = tr.querySelector('td.c-sec');
+          let crn = '';
+          if (secTd) {
+            const secClone = secTd.cloneNode(true);
+            secClone.querySelectorAll('.tcLbl').forEach(el => el.remove());
+            const crnMatch = secClone.textContent.match(/\d+/);
+            crn = crnMatch ? crnMatch[0] : secClone.textContent.trim();
+          }
 
-            if (currentTimeText) {
-              const timeParts = currentTimeText.split('-');
+          const rawInst = tr.querySelector('td.c-acts .tcInst')?.textContent.trim() || '';
+          const instructor = cleanInstructorName(rawInst);
+
+          const slots = tr.querySelectorAll('td.c-slots .scSlot');
+          slots.forEach(slot => {
+            const dayText = slot.querySelector('b')?.textContent.trim() || '';
+            const dayNumbers = dayText.match(/\d+/g);
+            if (!dayNumbers) return;
+
+            let timeRange = '';
+            slot.querySelectorAll('span').forEach(sp => {
+              const txt = sp.textContent.trim();
+              if (!timeRange && txt.includes('-') && /\d{1,2}:\d{2}/.test(txt)) {
+                timeRange = txt;
+              }
+            });
+
+            const bdiEl = slot.querySelector('bdi');
+            const room = (bdiEl ? bdiEl.textContent.trim() : '') || 'قاعة غير محددة';
+
+            if (timeRange) {
+              const timeParts = timeRange.split('-');
               if (timeParts.length === 2) {
                 const startDet = parseTimeDetails(timeParts[0]);
                 const endDet = parseTimeDetails(timeParts[1]);
 
                 if (startDet && endDet && startDet.gridHour > 0 && endDet.gridHour > 0) {
-                  const dayNumbers = currentDaysText.match(/\d+/g);
-                  if (dayNumbers) {
-                    dayNumbers.forEach(dayNum => {
-                      const dayName = DAYS[dayNum];
-                      if (dayName) {
-                        extracted.push({
-                          name: courseName,
-                          type: activityType,
-                          crn: crn,
-                          inst: instructor,
-                          room: currentRoomText,
-                          day: dayName,
-                          start: startDet.gridHour,
-                          end: Math.max(startDet.gridHour + 1, endDet.gridHour),
-                          exactStart: { h: startDet.hour24, m: startDet.minute },
-                          exactEnd: { h: endDet.hour24, m: endDet.minute },
-                          timeLabel: currentTimeText.trim()
-                        });
-                      }
-                    });
+                  dayNumbers.forEach(dayNum => {
+                    const dayName = DAYS[dayNum];
+                    if (dayName) {
+                      extracted.push({
+                        name: courseName,
+                        code: courseCode,
+                        type: activityType,
+                        crn: crn,
+                        inst: instructor,
+                        room: room,
+                        day: dayName,
+                        start: startDet.gridHour,
+                        end: Math.max(startDet.gridHour + 1, endDet.gridHour),
+                        exactStart: { h: startDet.hour24, m: startDet.minute },
+                        exactEnd: { h: endDet.hour24, m: endDet.minute },
+                        timeLabel: timeRange
+                      });
+                    }
+                  });
+                }
+              }
+            }
+          });
+        });
+      });
+    } else {
+      // ثانياً: دعم احتياطي لجدول البانر القديم (tbody tr[class^="ROW"])
+      const legacyDoc = parser.parseFromString(`<table>${raw}</table>`, 'text/html');
+      const rows = legacyDoc.querySelectorAll('tbody tr[class^="ROW"]');
+
+      rows.forEach(row => {
+        const cols = Array.from(row.children).filter(el => el.tagName === 'TD');
+        if (cols.length < 12) return;
+
+        const courseName = cols[2]?.innerText.trim() || '';
+        const activityType = cols[3]?.innerText.trim() || '';
+        const crn = cols[4]?.innerText.trim() || '';
+        const hrsVal = parseInt(cols[5]?.innerText.trim(), 10) || 0;
+        
+        let rawInst = cols[12]?.innerText.trim() || '';
+        if (!rawInst || /[0-9]{1,2}:[0-9]{2}/.test(rawInst)) {
+          rawInst = '';
+          for (let cIdx = 11; cIdx < cols.length; cIdx++) {
+            const txt = cols[cIdx]?.innerText.trim() || '';
+            if (txt && !/[0-9]{1,2}:[0-9]{2}/.test(txt) && !/^\d+$/.test(txt) && !txt.includes('مؤكد') && !txt.includes('مسجل')) {
+              rawInst = txt;
+              break;
+            }
+          }
+        }
+        const instructor = cleanInstructorName(rawInst);
+        
+        if (!courseColors[courseName]) {
+          const colorIndex = Object.keys(courseColors).length % PALETTE.length;
+          courseColors[courseName] = PALETTE[colorIndex];
+        }
+        if (hrsVal > 0) courseCreditsMap[courseName] = hrsVal;
+
+        const timeOuterTd = cols[10];
+        if (!timeOuterTd) return;
+        
+        const timeRows = timeOuterTd.querySelectorAll('tr.dtr');
+        timeRows.forEach(tRow => {
+          const tCols = tRow.querySelectorAll('td');
+          if (tCols.length >= 3) {
+            const rawDaysLines = tCols[0].innerText.trim().split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+            const timeLines = tCols[1].innerText.trim().split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+            const roomLines = tCols[2].innerText.trim().split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+
+            const maxLines = Math.max(rawDaysLines.length, timeLines.length);
+
+            for (let i = 0; i < maxLines; i++) {
+              const currentDaysText = rawDaysLines[i] || rawDaysLines[0]; 
+              const currentTimeText = timeLines[i] || timeLines[0];
+              const currentRoomText = roomLines[i] || roomLines[0] || 'قاعة غير محددة';
+
+              if (currentTimeText) {
+                const timeParts = currentTimeText.split('-');
+                if (timeParts.length === 2) {
+                  const startDet = parseTimeDetails(timeParts[0]);
+                  const endDet = parseTimeDetails(timeParts[1]);
+
+                  if (startDet && endDet && startDet.gridHour > 0 && endDet.gridHour > 0) {
+                    const dayNumbers = currentDaysText.match(/\d+/g);
+                    if (dayNumbers) {
+                      dayNumbers.forEach(dayNum => {
+                        const dayName = DAYS[dayNum];
+                        if (dayName) {
+                          extracted.push({
+                            name: courseName,
+                            type: activityType,
+                            crn: crn,
+                            inst: instructor,
+                            room: currentRoomText,
+                            day: dayName,
+                            start: startDet.gridHour,
+                            end: Math.max(startDet.gridHour + 1, endDet.gridHour),
+                            exactStart: { h: startDet.hour24, m: startDet.minute },
+                            exactEnd: { h: endDet.hour24, m: endDet.minute },
+                            timeLabel: currentTimeText.trim()
+                          });
+                        }
+                      });
+                    }
                   }
                 }
               }
             }
           }
-        }
+        });
       });
-    });
+    }
 
     if (extracted.length === 0) {
-      alert("لم يتم العثور على مقررات صحيحة. تأكد من لصق كود الجدول كاملًا.");
+      alert("لم يتم العثور على مقررات صحيحة. تأكد من لصق كود صفحة المقررات المسجلة بالكامل.");
       return;
     }
 
     const totalCredits = Object.values(courseCreditsMap).reduce((a, b) => a + b, 0);
-    const uniqueCrns = [...new Set(extracted.map(c => c.crn))];
+    const uniqueCrns = [...new Set(extracted.map(c => c.crn).filter(Boolean))];
 
     allGeneratedPool = [];
     schedulesList = [{
@@ -1160,8 +1253,9 @@
       examConflicts: []
     }];
 
+    const studentPrefix = extractedStudentInfo.name ? `الطالب: ${extractedStudentInfo.name} • ` : '';
     document.getElementById('statsDisplay').innerText =
-      `جدولي المسجل • إجمالي الساعات المعتمدة: ${totalCredits || 'غير محدد'}`;
+      `${studentPrefix}جدولي المسجل • إجمالي الساعات المعتمدة: ${totalCredits || 'غير محدد'}`;
 
     renderColorPanel();
     renderAllSchedulesFeed();
